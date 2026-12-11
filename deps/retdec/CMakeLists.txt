@@ -12,6 +12,7 @@ set(CMAKE_POLICY_DEFAULT_CMP0135 NEW)
 FetchContent_Declare(retdec
 	GIT_REPOSITORY https://github.com/avast/retdec.git
 	GIT_TAG 53e55b4b26e9b843787f0e06d867441e32b1604e
+	GIT_CONFIG core.autocrlf=false
 	PATCH_COMMAND "${CMAKE_COMMAND}"
 		"-DGIT_EXECUTABLE=${GIT_EXECUTABLE}"
 		"-DRETDEC_PATCH=${CMAKE_CURRENT_SOURCE_DIR}/retdec-5.0.patch"
