@@ -1,0 +1,30 @@
+Use a character type with standard string traits on current libc++.
+
+diff --git a/include/retdec/utils/string.h b/include/retdec/utils/string.h
+--- a/include/retdec/utils/string.h
++++ b/include/retdec/utils/string.h
+@@ -20,11 +20,8 @@ namespace retdec {
+ namespace utils {
+
+ // We assume that the largest supported character size is 32 bits.
+-using WideCharType = std::uint32_t;
+-
+-// Strings may have different character sizes, so we need to use a generic
+-// basic_string instead of std::string/std::wstring.
+-using WideStringType = std::basic_string<WideCharType>;
++using WideStringType = std::u32string;
++using WideCharType = WideStringType::value_type;
+
+ bool hasOnlyDecimalDigits(const std::string &str);
+
+diff --git a/src/utils/string.cpp b/src/utils/string.cpp
+--- a/src/utils/string.cpp
++++ b/src/utils/string.cpp
+@@ -141,6 +141,6 @@ std::string charToHexaStringRepr(WideCharType c, std::size_t charSize) {
+ 	std::stringstream stringRepr;
+ 	stringRepr << "\\x"
+ 		<< std::setfill('0') << std::setw(widthOf(charSize))
+-		<< std::hex << c;
++		<< std::hex << static_cast<std::uint32_t>(c);
+ 	return stringRepr.str();
+ }

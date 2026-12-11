@@ -2,6 +2,8 @@
 
 ## dev
 
+* Fixed bundled RetDec wide-string builds with current libc++, including Termux Clang 21.
+
 ## v0.5.0
 
 * Ported the console plugin to radare2 6.2.6 and newer and the optional Iaito plugin to Qt 6.
