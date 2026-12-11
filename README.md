@@ -40,6 +40,14 @@ On macOS with Homebrew:
 brew install cmake pkgconf autoconf automake libtool openssl@3
 ```
 
+On Windows, use an MSVC developer shell and the radare2 Windows SDK that matches the plugin's target architecture. For an x64 build, extract the `radare2-<version>-w64.zip` release, add its `bin` to `PATH`, and point CMake at that SDK.
+
+```powershell
+cmake -S . -B build -A x64 -DRADARE_INSTALL_PATH=C:/path/to/radare2 -DOPENSSL_ROOT_DIR=C:/path/to/openssl
+cmake --build build --config Release
+cmake --install build --config Release --prefix C:/path/to/staging
+```
+
 Build and install into the user plugin directory:
 
 ```sh
