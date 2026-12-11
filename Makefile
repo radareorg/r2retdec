@@ -1,40 +1,33 @@
-MAKE?=make
-SUDO?=sudo
+CMAKE ?= cmake
+R2 ?= r2
+BUILD_DIR ?= build
+JOBS ?= 4
+PLUGDIR ?= $(shell $(R2) -H R2_USER_PLUGINS)
+CMAKE_ARGS ?=
 
-PREFIX=$(shell r2 -H R2_PREFIX)
-R2HOME=$(shell r2 -H R2_USER_PLUGINS)
-LIBEXT=$(shell r2 -H R2_LIBEXT)
+.PHONY: all configure install uninstall clean mrproper help asan
 
-all: p
-	$(MAKE) -C p
+all: configure
+	$(CMAKE) --build "$(BUILD_DIR)" --parallel $(JOBS)
 
-asan:
-	rm -rf p
-	mkdir -p p
-	export CFLAGS="-g -fsanitize=address -O1" ; \
-	export CXXFLAGS="-g -fsanitize=address -O1" ; \
-	cd p && cmake .. -DCMAKE_INSTALL_PREFIX=$(PREFIX)
-	cd p && make -j8
+configure:
+	$(CMAKE) -S . -B "$(BUILD_DIR)" -DRADARE2_INSTALL_PLUGDIR="$(PLUGDIR)" $(CMAKE_ARGS)
 
-p:
-	mkdir -p p && cd p && cmake .. -DCMAKE_INSTALL_PREFIX=$(PREFIX)
-
-help: p
-	make -C p help
-
-install:
-	$(SUDO) $(MAKE) -C p install
-	cp -f p/src/r2plugin/core_retdec.$(LIBEXT) $(R2HOME)
+install: all
+	$(CMAKE) --install "$(BUILD_DIR)"
 
 uninstall:
-	# TODO not implemented -$(SUDO) $(MAKE) -C p uninstall
-	rm -rf /usr/local/share/retdec
-	rm -rf /usr/local/include/retdec
-	rm -rf /usr/local/lib/libretdec*
-	rm -rf /usr/local/bin/retdec*
-	rm -f $(R2HOME)/core_retdec.$(LIBEXT)
+	@test -f "$(BUILD_DIR)/install_manifest.txt"
+	@while IFS= read -r path || [ -n "$$path" ]; do rm -f -- "$(DESTDIR)$$path" || exit; done < "$(BUILD_DIR)/install_manifest.txt"
 
 clean:
+	$(CMAKE) --build "$(BUILD_DIR)" --target clean
 
 mrproper:
-	rm -rf p
+	$(CMAKE) -E rm -rf "$(BUILD_DIR)"
+
+help: configure
+	$(CMAKE) --build "$(BUILD_DIR)" --target help
+
+asan:
+	$(MAKE) BUILD_DIR="$(BUILD_DIR)-asan" CMAKE_ARGS='$(CMAKE_ARGS) -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS="-fsanitize=address" -DCMAKE_MODULE_LINKER_FLAGS="-fsanitize=address"'

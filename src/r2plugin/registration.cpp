@@ -4,6 +4,7 @@
  * @copyright (c) 2020 Avast Software, licensed under the MIT license.
  */
 
+#include <cstring>
 #include <mutex>
 
 #include <retdec/utils/io/log.h>
@@ -25,11 +26,13 @@ using namespace retdec::utils::io;
  * Otherwise the function must return false which will indicate that
  * other command should be executed.
  */
-static int r2retdec_cmd(void *user, const char* input)
+static bool r2retdec_cmd(RCorePluginSession *session, const char *input)
 {
 	static std::mutex mutex;
-	RCore& core = *(RCore*)user;
-	R2Database binInfo(core);
+	if (std::strncmp(input, "pdz", 3)) {
+		return false;
+	}
+	R2Database binInfo(*session->core);
 
 	try {
 		std::lock_guard<std::mutex> lock (mutex);
@@ -42,29 +45,31 @@ static int r2retdec_cmd(void *user, const char* input)
 }
 
 // Structure containing plugin info.
-RCorePlugin r_core_plugin_retdec = {
-	/* .name = */ "r2retdec",
-	/* .desc = */ "RetDec integration",
-	/* .license = */ "MIT",
-	/* .author = */ "Avast",
-	/* .version = */ "0.4.0",
-	/* .call = */ r2retdec_cmd,
-	/* .init = */ nullptr,
-	/* .fini = */ nullptr
+static char pluginName[] = "r2retdec";
+static char pluginDescription[] = "RetDec integration";
+static char pluginAuthor[] = "Avast";
+static char pluginVersion[] = "0.4.0";
+static char pluginLicense[] = "MIT";
+
+static RCorePlugin r_core_plugin_retdec = {
+	{pluginName, pluginDescription, pluginAuthor, pluginVersion, pluginLicense,
+	 nullptr, nullptr, R_PLUGIN_STATUS_GOOD},
+	nullptr,
+	nullptr,
+	r2retdec_cmd,
+	nullptr,
+	nullptr
 };
 
 #ifndef CORELIB
-#ifdef __cplusplus
-extern "C"
-#endif
-
-// This will register the r2plugin in r2 console.
+extern "C" {
 R_API RLibStruct radare_plugin = {
 	/* .type = */ R_LIB_TYPE_CORE,
 	/* .data = */ &r_core_plugin_retdec,
 	/* .version = */ R2_VERSION,
 	/* .free = */ nullptr,
-	/* .pkgname */ "retdec-r2plugin"
+	/* .pkgname = */ "r2retdec",
+	/* .abiversion = */ R2_ABIVERSION
 };
-
+}
 #endif

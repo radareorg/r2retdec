@@ -5,9 +5,11 @@
  */
 
 #include <retdec/utils/io/log.h>
+#include <memory>
 
 #include "r2plugin/r2data.h"
 #include "r2plugin/r2utils.h"
+#include "r2plugin/filesystem_wrapper.h"
 
 using namespace retdec::common;
 using namespace retdec::config;
@@ -50,7 +52,11 @@ R2Database::R2Database(RCore &core):
  */
 std::string R2Database::fetchFilePath() const
 {
-	return _r2core.bin->file;
+	const char *file = _r2core.bin->file;
+	if (!file || !fs::is_regular_file(file)) {
+		throw DecompilationError("RetDec needs a local binary file");
+	}
+	return fs::canonical(file).string();
 }
 
 void R2Database::setFunction(const common::Function &fnc) const
@@ -63,11 +69,12 @@ void R2Database::setFunction(const common::Function &fnc) const
 			throw DecompilationError("Unable to create function on address "
 					+ std::to_string(fnc.getStart().getValue()));
 		}
-	}
-
-	if (!fnc.isDynamicallyLinked() && fnc.getSize().getValue() > 1)
-		if (!r_anal_function_add_bb(_r2core.anal, r2fnc, fnc.getStart().getValue(), fnc.getSize().getValue(), UT64_MAX, UT64_MAX, nullptr))
+		if (!fnc.isDynamicallyLinked() && fnc.getSize().getValue() > 1
+				&& !r_anal_function_add_bb(_r2core.anal, r2fnc, fnc.getStart().getValue(),
+					fnc.getSize().getValue(), UT64_MAX, UT64_MAX, nullptr)) {
 			Log::error() << Log::Warning << "unable to add basic block of " << fnc.getName() << std::endl;
+		}
+	}
 
 	copyFunctionData(fnc, *r2fnc);
 }
@@ -91,31 +98,17 @@ void R2Database::copyFunctionData(const common::Function &fnc, RAnalFunction &r2
 		throw DecompilationError(err.str());
 	}
 
-	// TODO:
-	//   - Provide "hack":
-	//     Get/Create declaration string. When such string is available provide "sanitization".
-	//     Sanitization will check for symbols that r2 cannot parse and replace them with
-	//     more appropriate symbols.
-	if (false && !fnc.getDeclarationString().empty()) {
-		r_anal_str_to_fcn(_r2core.anal, &r2fnc, (fnc.getDeclarationString()+";").c_str());
+	std::ostringstream data;
+	data << fu::convertLlvmTypeToC(fnc.returnType.getLlvmIr()) << " "
+		<< fnc.getName() << "(";
+	const char *separator = "";
+	for (const auto& arg: fnc.parameters) {
+		data << separator << fu::convertLlvmTypeToC(arg.type.getLlvmIr())
+			<< " " << arg.getName();
+		separator = ", ";
 	}
-	else {
-		std::ostringstream data;
-		data << fu::convertLlvmTypeToC(fnc.returnType.getLlvmIr()) << " "
-			<< fnc.getName() << "(";
-
-		if (!fnc.parameters.empty()) {
-			data << fu::convertLlvmTypeToC(fnc.parameters.front().type.getLlvmIr());
-			data << " " << fnc.parameters.front().getName();
-		}
-		for (auto& a: fnc.parameters) {
-			data << ", " << fu::convertLlvmTypeToC(a.type.getLlvmIr())
-				<< " " << a.getName();
-		}
-		data << ");";
-		r_anal_str_to_fcn(_r2core.anal, &r2fnc, sanitize(data.str()).c_str());
-	}
-
+	data << ");";
+	r_anal_str_to_fcn(_r2core.anal, &r2fnc, sanitize(data.str()).c_str());
 }
 
 void R2Database::setFunctions(const config::Config& config) const
@@ -144,7 +137,7 @@ Function R2Database::fetchFunction(ut64 addr) const
 
 Function R2Database::fetchSeekedFunction() const
 {
-	return fetchFunction(_r2core.offset);
+	return fetchFunction(seekedAddress());
 }
 
 /**
@@ -189,22 +182,22 @@ void R2Database::fetchFunctionsAndGlobals(Config &rconfig) const
  */
 void R2Database::fetchGlobals(Config &config) const
 {
-	RBinObject *obj = r_bin_cur_object(_r2core.bin);
-	if (obj == nullptr || obj->symbols == nullptr)
+	auto symbols = r_bin_get_symbols_vec(_r2core.bin);
+	if (!symbols)
 		return;
 
-	auto list = obj->symbols;
 	GlobalVarContainer globals;
 
 	FunctionContainer functions;
-	for (RListIter *it = list->head; it; it = it->n) {
-		auto sym = reinterpret_cast<RBinSymbol*>(it->data);
-		if (sym == nullptr)
+	RBinSymbol *sym;
+	R_VEC_FOREACH(symbols, sym) {
+		const char *symbolName = r_bin_name_tostring(sym->name);
+		if (!symbolName || !sym->type)
 			continue;
 
 		std::string type(sym->type);
-		std::string name(sym->name);
-		std::string bind(sym->bind);
+		std::string name(symbolName);
+		std::string bind(sym->bind ? sym->bind : "");
 		bool isImported = sym->is_imported;
 
 		// If type is FUNC and flag is set to true
@@ -235,7 +228,7 @@ void R2Database::fetchGlobals(Config &config) const
 				continue;
 			}
 			// Flags will contain custom name set by user.
-			RFlagItem* flag = r_flag_get_i(_r2core.flags, sym->vaddr);
+			RFlagItem* flag = r_flag_get_at(_r2core.flags, sym->vaddr, false);
 			if (flag) {
 				name = flag->name;
 			}
@@ -264,7 +257,7 @@ void R2Database::fetchGlobals(Config &config) const
  */
 Function R2Database::convertFunctionObject(RAnalFunction &r2fnc) const
 {
-	auto start = r_anal_function_min_addr(&r2fnc);
+	auto start = r2fnc.addr;
 	auto end = r_anal_function_max_addr(&r2fnc);
 
 	auto name = fu::stripName(r2fnc.name);
@@ -296,16 +289,20 @@ void R2Database::fetchFunctionLocalsAndArgs(Function &function, RAnalFunction &r
 	ObjectSetContainer locals;
 	ObjectSequentialContainer r2args, r2userArgs;
 
-	auto list = r_anal_var_all_list(_r2core.anal, &r2fnc);
-	if (list != nullptr) {
-		for (RListIter *it = list->head; it; it = it->n) {
-			auto locvar = reinterpret_cast<RAnalVar*>(it->data);
-			if (locvar == nullptr)
+	std::unique_ptr<RVecAnalVarPtr, decltype(&RVecAnalVarPtr_free)> vars(
+		r_anal_function_vars(_r2core.anal, &r2fnc), RVecAnalVarPtr_free);
+	if (vars) {
+		RAnalVar **item;
+		R_VEC_FOREACH(vars.get(), item) {
+			auto locvar = *item;
+			if (!locvar || !locvar->name)
 				continue;
 
 			Storage variableStorage;
 			switch (locvar->kind) {
 			case R_ANAL_VAR_KIND_REG: {
+				if (!locvar->regname)
+					continue;
 				variableStorage = Storage::inRegister(locvar->regname);
 			}
 			break;
@@ -323,7 +320,8 @@ void R2Database::fetchFunctionLocalsAndArgs(Function &function, RAnalFunction &r
 			};
 
 			Object var(locvar->name, variableStorage);
-			var.type = Type(fu::convertTypeToLlvm(locvar->type));
+			if (locvar->type)
+				var.type = Type(fu::convertTypeToLlvm(locvar->type));
 			var.setRealName(locvar->name);
 
 			// If variable is argument it is a local variable too.
@@ -347,23 +345,19 @@ void R2Database::fetchFunctionLocalsAndArgs(Function &function, RAnalFunction &r
  */
 void R2Database::fetchExtraArgsData(ObjectSequentialContainer &args, RAnalFunction &r2fnc) const
 {
-	RAnalFuncArg *arg;
-
-	char* key = resolve_fcn_name(_r2core.anal, r2fnc.name);
-	if (!key || !_r2core.anal|| !_r2core.anal->sdb_types)
+	std::unique_ptr<RList, decltype(&r_list_free)> list(
+		r_core_get_func_args(&_r2core, r2fnc.name, false), r_list_free);
+	if (!list)
 		return;
 
-	int nargs = r_type_func_args_count(_r2core.anal->sdb_types, key);
-	if (nargs) {
-		RList *list = r_core_get_func_args(&_r2core, r2fnc.name);
-		for (RListIter *it = list->head; it; it = it->n) {
-			arg = reinterpret_cast<RAnalFuncArg*>(it->data);
-			Object var(arg->name, Storage::undefined());
-			var.setRealName(arg->name);
-			var.type = Type(fu::convertTypeToLlvm(arg->orig_c_type));
-			args.push_back(var);
-		}
-		r_list_free (list);
+	for (auto it = list->head; it; it = it->n) {
+		auto arg = static_cast<RAnalFuncArg*>(it->data);
+		if (!arg || !arg->name || !arg->orig_c_type)
+			continue;
+		Object var(arg->name, Storage::undefined());
+		var.setRealName(arg->name);
+		var.type = Type(fu::convertTypeToLlvm(arg->orig_c_type));
+		args.push_back(var);
 	}
 }
 
@@ -372,14 +366,9 @@ void R2Database::fetchExtraArgsData(ObjectSequentialContainer &args, RAnalFuncti
  */
 void R2Database::fetchFunctionCallingconvention(Function &function, RAnalFunction &r2fnc) const
 {
-	if (r2fnc.cc != nullptr) {
-		if (_r2rdcc.count(r2fnc.cc)) {
-			function.callingConvention = _r2rdcc[r2fnc.cc];
-			return;
-		}
-	}
-
-	function.callingConvention = CallingConventionID::CC_UNKNOWN;
+	const char *cc = r_anal_function_cc(&r2fnc);
+	auto it = cc ? _r2rdcc.find(cc) : _r2rdcc.end();
+	function.callingConvention = it != _r2rdcc.end() ? it->second : CallingConventionID::CC_UNKNOWN;
 }
 
 /**
@@ -387,14 +376,13 @@ void R2Database::fetchFunctionCallingconvention(Function &function, RAnalFunctio
  */
 void R2Database::fetchFunctionReturnType(Function &function, RAnalFunction &r2fnc) const
 {
-	function.returnType = Type("void");
-	char* key = resolve_fcn_name(_r2core.anal, r2fnc.name);
-
-	if (!key || !_r2core.anal || !_r2core.anal->sdb_types)
-		return;
-
-	if (auto returnType = r_type_func_ret(_r2core.anal->sdb_types, key))
-		function.returnType = Type(fu::convertTypeToLlvm(returnType));
+	auto types = _r2core.anal->sdb_types;
+	std::unique_ptr<char, decltype(&free)> key(r_type_func_name(types, r2fnc.name), free);
+	if (key) {
+		if (auto returnType = r_type_func_ret(types, key.get())) {
+			function.returnType = Type(fu::convertTypeToLlvm(returnType));
+		}
+	}
 }
 
 /**
@@ -407,7 +395,7 @@ size_t R2Database::fetchWordSize() const
 
 ut64 R2Database::seekedAddress() const
 {
-	return _r2core.offset;
+	return _r2core.addr;
 }
 
 const RCore& R2Database::core() const

@@ -4,14 +4,8 @@
  * @copyright (c) 2020 avast software, licensed under the mit license.
  */
 
-#include <retdec/utils/io/log.h>
-
 #include "r2plugin/console/decompiler.h"
 #include "r2plugin/console/data_analysis.h"
-
-#define CMD_PREFIX "pdz" /**< Plugin activation command in r2 console.**/
-
-using namespace retdec::utils::io;
 
 namespace retdec {
 namespace r2plugin {
@@ -83,61 +77,64 @@ bool DecompilerConsole::handleCommand(const std::string& command, const R2Databa
 bool DecompilerConsole::decompileCurrent(const std::string&, const R2Database& binInfo)
 {
 	auto config = createConsoleConfig(binInfo);
-
-	auto [code, _] = decompile(config, true);
-	if (code == nullptr)
+	auto code = decompile(config, true);
+	if (!code)
 		return false;
 
-	r_codemeta_print(code, nullptr);
-	return true;
+	std::unique_ptr<char, decltype(&free)> output(
+		r_codemeta_print2(code.get(), nullptr, binInfo.core().anal), free);
+	if (output)
+		r_cons_print(binInfo.core().cons, output.get());
+	return bool(output);
 }
 
 bool DecompilerConsole::decompileWithOffsetsCurrent(const std::string&, const R2Database& binInfo)
 {
 	auto config = createConsoleConfig(binInfo);
 
-	auto [code, _] = decompile(config, true);
-	if (code == nullptr)
+	auto code = decompile(config, true);
+	if (!code)
 		return false;
 
-	RVector *offsets = r_codemeta_line_offsets(code);
-	r_codemeta_print(code, offsets);
-	r_vector_free(offsets);
-
-	return true;
+	std::unique_ptr<RVecCodeMetaOffset, decltype(&RVecCodeMetaOffset_free)> offsets(
+		r_codemeta_line_offsets(code.get()), RVecCodeMetaOffset_free);
+	std::unique_ptr<char, decltype(&free)> output(
+		r_codemeta_print2(code.get(), offsets.get(), binInfo.core().anal), free);
+	if (output)
+		r_cons_print(binInfo.core().cons, output.get());
+	return bool(output);
 }
-
 
 bool DecompilerConsole::decompileJsonCurrent(const std::string&, const R2Database& binInfo)
 {
 	auto config = createConsoleConfig(binInfo);
 
-	auto [code, _] = decompile(config, true);
-	if (code == nullptr)
+	auto code = decompile(config, true);
+	if (!code)
 		return false;
 
-	r_codemeta_print_json(code);
-	return true;
+	std::unique_ptr<char, decltype(&free)> output(r_codemeta_print_json(code.get()), free);
+	if (output)
+		r_cons_println(binInfo.core().cons, output.get());
+	return bool(output);
 }
 
 bool DecompilerConsole::decompileCommentCurrent(const std::string&, const R2Database& binInfo)
 {
 	auto config = createConsoleConfig(binInfo);
 
-	auto [code, _] = decompile(config, true);
-	if (code == nullptr)
+	auto code = decompile(config, true);
+	if (!code)
 		return false;
 
-	r_codemeta_print_comment_cmds(code);
-	return true;
+	std::unique_ptr<char, decltype(&free)> output(r_codemeta_print_comment_cmds(code.get()), free);
+	if (output)
+		r_cons_print(binInfo.core().cons, output.get());
+	return bool(output);
 }
 
-bool DecompilerConsole::showEnvironment(const std::string&, const R2Database&)
+bool DecompilerConsole::showEnvironment(const std::string&, const R2Database& binInfo)
 {
-	Log::info() << Log::Color::Green << "Environment:" << std::endl;
-
-	std::string padding = "    ";
-
 	std::string outDir;
 	try {
 		outDir = getOutDirPath("").string();
@@ -145,7 +142,7 @@ bool DecompilerConsole::showEnvironment(const std::string&, const R2Database&)
 		outDir = e.what();
 	}
 
-	Log::info() << padding << "DEC_SAVE_DIR = " << outDir << std::endl;
+	r_cons_printf(binInfo.core().cons, "DEC_SAVE_DIR = %s\n", outDir.c_str());
 	return true;
 }
 

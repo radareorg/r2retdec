@@ -1,8 +1,3 @@
-if (NOT BUILD_BUNDLED_RETDEC)
-	set(RETDEC_VERSION 4.0)
-	find_package(retdec ${RETDEC_VERSION} REQUIRED COMPONENTS retdec config)
-endif()
-
 set(IAITO_PLUGIN_INCLUDE ${PROJECT_SOURCE_DIR}/include/iaito-plugin)
 
 set(SOURCE
@@ -15,26 +10,24 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTORCC ON)
 
-find_package(Qt5 REQUIRED COMPONENTS Widgets)
+find_package(Qt6 REQUIRED COMPONENTS Widgets)
 
-add_library(r2retdec_iaito SHARED ${SOURCE})
+add_library(r2retdec_iaito MODULE ${SOURCE})
+target_compile_features(r2retdec_iaito PRIVATE cxx_std_20)
 
-get_property(CORE_LIBS GLOBAL PROPERTY R2RETDEC_CORE_LIBS)
-
-target_link_libraries(r2retdec_iaito
-	${CORE_LIBS}
-	Qt5::Widgets
-	Radare2::libr
+target_link_libraries(r2retdec_iaito PRIVATE
+	r2retdec_runtime
+	Qt6::Widgets
 	Iaito::Iaito
 )
 
-target_include_directories(r2retdec_iaito PUBLIC ${PROJECT_SOURCE_DIR}/include/)
-
 if(APPLE)
-	target_link_options(r2retdec_iaito PRIVATE -undefined dynamic_lookup)
+	set_target_properties(r2retdec_iaito PROPERTIES SUFFIX ".dylib")
+	target_link_options(r2retdec_iaito PRIVATE "LINKER:-undefined,dynamic_lookup"
+		"LINKER:-exported_symbol,_qt_plugin_instance" "LINKER:-exported_symbol,_qt_plugin_query_metadata_v2")
 
 elseif(WIN32)
 	target_link_options(r2retdec_iaito PRIVATE -FORCE:UNRESOLVED)
 endif()
 
-install(TARGETS r2retdec_iaito DESTINATION "${IAITO_INSTALL_PLUGDIR}")
+install(TARGETS r2retdec_iaito DESTINATION "${IAITO_INSTALL_PLUGDIR}" COMPONENT r2retdec-iaito)

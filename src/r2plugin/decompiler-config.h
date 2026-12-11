@@ -46,8 +46,8 @@ const std::string DefaultConfigJSON = R"(
             "./support/retdec/types/windrivers.json"
         ],
         "cryptoPatternPaths": [
-            "./support/retdec/yara_patterns/signsrch/signsrch.yarac",
-            "./support/retdec/yara_patterns/signsrch/signsrch_regex.yarac"
+            "./support/retdec/yara_patterns/signsrch/signsrch.yara",
+            "./support/retdec/yara_patterns/signsrch/signsrch_regex.yara"
         ],
         "llvmPasses" : [
             "retdec-provider-init",

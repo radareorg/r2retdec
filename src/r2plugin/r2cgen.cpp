@@ -6,6 +6,7 @@
 
 #include <fstream>
 #include <optional>
+#include <rapidjson/istreamwrapper.h>
 
 #include "r2plugin/r2data.h"
 #include "r2plugin/r2cgen.h"
@@ -60,56 +61,56 @@ std::optional<RSyntaxHighlightType> R2CGenerator::highlightTypeForToken(const st
  */
 RCodeMeta* R2CGenerator::provideAnnotations(const rapidjson::Document &root) const
 {
-	RCodeMeta *code = r_codemeta_new(nullptr);
-	if (code == nullptr) {
-		throw DecompilationError("unable to allocate memory");
-	}
-
 	std::ostringstream planecode;
-	std::optional<unsigned long> lastAddr;
+	std::vector<RCodeMetaItem> annotations;
+	std::optional<ut64> lastAddr;
 
-	if (!root["tokens"].IsArray()) {
+	if (!root.IsObject() || !root.HasMember("tokens") || !root["tokens"].IsArray()) {
 		throw DecompilationError("malformed JSON");
 	}
 
 	auto tokens = root["tokens"].GetArray();
 	for (auto& token: tokens) {
-		if (token.HasMember("addr")) {
+		if (!token.IsObject()) {
+			throw DecompilationError("malformed RetDec JSON token");
+		}
+		if (token.HasMember("addr") && token["addr"].IsString()) {
 			std::string addrRaw = token["addr"].GetString();
 			if (addrRaw == "") {
 				lastAddr.reset();
 			}
 			else {
 				try {
-					lastAddr = std::stoll(addrRaw, nullptr, 16);
+					lastAddr = std::stoull(addrRaw, nullptr, 16);
 				} catch (std::exception &e) {
 					throw DecompilationError("invalid address: "+addrRaw);
 				}
 			}
 			continue;
 		}
-		else if (token.HasMember("val") && token.HasMember("kind")) {
-			unsigned long bpos = planecode.tellp();
+		else if (token.HasMember("val") && token["val"].IsString()
+				&& token.HasMember("kind") && token["kind"].IsString()) {
+			size_t bpos = planecode.tellp();
 			planecode << token["val"].GetString();
-			unsigned long epos = planecode.tellp();
+			size_t epos = planecode.tellp();
 
 			if (lastAddr.has_value()) {
-				RCodeMetaItem *mi = r_codemeta_item_new ();
-				mi->type = R_CODEMETA_TYPE_OFFSET;
-				mi->offset.offset = lastAddr.value();
-				mi->start = bpos;
-				mi->end = epos;
-				r_codemeta_add_item(code, mi);
+				RCodeMetaItem item{};
+				item.type = R_CODEMETA_TYPE_OFFSET;
+				item.offset.offset = *lastAddr;
+				item.start = bpos;
+				item.end = epos;
+				annotations.push_back(item);
 			}
 
-			auto higlight = highlightTypeForToken(token["kind"].GetString());
-			if (higlight.has_value()) {
-				RCodeMetaItem *mi = r_codemeta_item_new ();
-				mi->type = R_CODEMETA_TYPE_SYNTAX_HIGHLIGHT;
-				mi->syntax_highlight.type = higlight.value();
-				mi->start = bpos;
-				mi->end = epos;
-				r_codemeta_add_item(code, mi);
+			auto highlight = highlightTypeForToken(token["kind"].GetString());
+			if (highlight) {
+				RCodeMetaItem item{};
+				item.type = R_CODEMETA_TYPE_SYNTAX_HIGHLIGHT;
+				item.syntax_highlight.type = *highlight;
+				item.start = bpos;
+				item.end = epos;
+				annotations.push_back(item);
 			}
 		}
 		else {
@@ -117,14 +118,13 @@ RCodeMeta* R2CGenerator::provideAnnotations(const rapidjson::Document &root) con
 		}
 	}
 
-	std::string str = planecode.str();
-	code->code = reinterpret_cast<char *>(r_malloc(str.length() + 1));
-	if(!code->code) {
-		r_codemeta_free(code);
+	auto code = r_codemeta_new(planecode.str().c_str());
+	if (!code) {
 		throw DecompilationError("unable to allocate memory");
 	}
-	memcpy(code->code, str.c_str(), str.length());
-	code->code[str.length()] = '\0';
+	for (auto& annotation: annotations) {
+		r_codemeta_add_item(code, &annotation);
+	}
 
 	return code;
 }
@@ -139,16 +139,9 @@ RCodeMeta* R2CGenerator::generateOutput(const std::string &rdoutJson) const
 		throw DecompilationError("unable to open RetDec output: "+rdoutJson);
 	}
 
-	std::string jsonContent;
-	jsonFile.seekg(0, std::ios::end);
-	jsonContent.resize(jsonFile.tellg());
-	jsonFile.seekg(0, std::ios::beg);
-	jsonFile.read(&jsonContent[0], jsonContent.size());
-	jsonFile.close();
-
+	rapidjson::IStreamWrapper input(jsonFile);
 	rapidjson::Document root;
-	rapidjson::ParseResult success = root.Parse(jsonContent);
-	if (!success) {
+	if (root.ParseStream(input).HasParseError()) {
 		throw DecompilationError("unable to parse RetDec JSON output");
 	}
 

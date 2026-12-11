@@ -29,6 +29,11 @@ RetDecPlugin::RetDec::RetDec(QObject *parent)
 
 void RetDecPlugin::RetDec::decompileAt(RVA addr)
 {
+	emit finished(decompileSync(addr));
+}
+
+RCodeMeta *RetDecPlugin::RetDec::decompileSync(RVA addr)
+{
 	RCodeMeta * code = nullptr;
 
 	try {
@@ -44,5 +49,5 @@ void RetDecPlugin::RetDec::decompileAt(RVA addr)
 	if (code == nullptr)
 		code = r_codemeta_new("decompilation error: unable to decompile function at this offset");
 
-	emit finished(code);
+	return code;
 }

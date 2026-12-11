@@ -9,6 +9,7 @@
 
 #include <r_codemeta.h>
 #include <r_core.h>
+#include <memory>
 
 #include "r2plugin/r2data.h"
 #include "filesystem_wrapper.h"
@@ -18,15 +19,9 @@ namespace r2plugin {
 
 R_API RCodeMeta* decompile(RCore *core, ut64 addr);
 
-std::pair<RCodeMeta*, retdec::config::Config> decompile(
-		const R2Database &binInfo,
-		const common::AddressRange& decompileRange,
-		bool useCache = true,
-		bool fetchR2Data = true);
+using CodeMetaPtr = std::unique_ptr<RCodeMeta, decltype(&r_codemeta_free)>;
 
-std::pair<RCodeMeta*, retdec::config::Config> decompile(
-		config::Config& config,
-		bool useCache);
+CodeMetaPtr decompile(config::Config& config, bool useCache);
 
 config::Config createConfig(const R2Database& binInfo, const std::string& cacheSuffix = "");
 

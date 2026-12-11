@@ -1,0 +1,55 @@
+#!/usr/bin/env python3
+
+"""Exercise the installed RetDec plugin on a small native executable."""
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+
+def main():
+    with tempfile.TemporaryDirectory(prefix='r2retdec-smoke-') as tmp:
+        work = Path(tmp)
+        source = work / 'fixture.c'
+        binary = work / 'fixture with spaces'
+        source.write_text('''
+int retdec_probe(int value) { return value * 3 + 7; }
+int main(void) { return retdec_probe(5); }
+''', encoding='utf-8')
+        subprocess.run(['cc', '-O0', str(source), '-o', str(binary)], check=True)
+        env = dict(os.environ, DEC_SAVE_DIR=tmp)
+
+        def run(*commands):
+            args = ['r2', '-N', '-q', '-e', 'scr.color=0']
+            for command in commands:
+                args.extend(['-c', command])
+            return subprocess.check_output([*args, str(binary)], env=env, text=True)
+
+        assert 'Native RetDec' in run('pdz?')
+        assert 'Analyze and import all functions' in run('pdza?')
+        assert f'DEC_SAVE_DIR = {tmp}' in run('pdze')
+        functions = json.loads(run('aaa;aflj'))
+        probe = next(function for function in functions if function['name'].endswith('retdec_probe'))
+        seek = f"aaa;s {probe['name']}"
+        output = json.loads(run(seek, 'pdzj'))
+        assert 'return' in output['code'], output
+        assert any(item['type'] == 'offset' for item in output['annotations']), output
+        assert 'return' in run(seek, 'pdz')
+        assert '0x' in run(seek, 'pdzo')
+        assert 'CCu base64:' in run(seek, 'pdz*')
+        assert 'retdec_probe' in run(seek, 'pdza;afl')
+        start = probe.get('addr', probe.get('offset'))
+        end = start + probe['size']
+        assert 'retdec_probe' in run(f'pdza {start:#x}-{end:#x};afl')
+        assert 'retdec_probe' in run('pdzaa;afl')
+        assert json.loads(run(seek, 'pdzj')) == output
+        cached_output = next(work.glob('r2retdec/*/function-*/rd_dec.json'))
+        cached_output.write_text('{', encoding='utf-8')
+        assert json.loads(run(seek, 'pdzj')) == output
+        print('RetDec plugin smoke test passed')
+
+
+if __name__ == '__main__':
+    main()

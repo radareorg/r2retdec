@@ -70,7 +70,7 @@ bool Console::printHelp(const RCore& core) const
 
 	helpRaw.push_back(nullptr);
 
-	r_cons_cmd_help(helpRaw.data(), core.print->flags & R_PRINT_FLAGS_COLOR);
+	r_cons_cmd_help(core.cons, helpRaw.data());
 	return true;
 }
 

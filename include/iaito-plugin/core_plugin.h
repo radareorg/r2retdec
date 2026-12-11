@@ -22,6 +22,7 @@ class RetDecPlugin : public QObject, IaitoPlugin {
     public:
 	RetDec(QObject *parent = nullptr);
 	void decompileAt(RVA addr) override;
+	RCodeMeta *decompileSync(RVA addr) override;
     };
 
 public:

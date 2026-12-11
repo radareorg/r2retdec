@@ -1,117 +1,44 @@
-#  This file originated in https://github.com/radareorg/r2ghidra-dec project under LGPLv3 license.
-#
-# - Find Radare2 (libr)
-#
-#  This module provides the following imported targets, if found:
-#
-#  Radare2::libr
-#
-#  This will define the following variables:
-#  (but don't use them if you don't know what you are doing, use Radare2::libr)
-#
-#  Radare2_FOUND          - True if libr has been found.
-#  Radare2_INCLUDE_DIRS   - libr include directory
-#  Radare2_LIBRARIES      - List of libraries when using libr.
-#  Radare2_LIBRARY_DIRS   - libr library directories
-#
-#  If libr was found using find_library and not pkg-config, the following variables will also be set:
-#  Radare2_LIBRARY_<name> - Path to library r_<name>
+# Based on r2ghidra-dec's FindRadare2.cmake (LGPLv3).
+include(FindPackageHandleStandardArgs)
 
 if(WIN32)
-	find_path(Radare2_INCLUDE_DIRS
-			NAMES r_core.h r_bin.h r_util.h r_userconf.h
-			HINTS
-				"${RADARE_INSTALL_PATH}/include/libr"
-				"$ENV{HOME}/bin/prefix/radare2/include/libr"
-				/usr/local/include/libr
-				/usr/include/libr)
-
-	# Support local installation.
-	find_path(Radare2_MAIN_INCLUDE
-			NAMES sdb.h
-			HINTS
-				"${RADARE_INSTALL_PATH}/include/libr/sdb"
-				"$ENV{HOME}/bin/prefix/radare2/include/libr/sdb"
-				/usr/local/include/libr/sdb
-				/usr/include/libr/sdb)
-
-	list(APPEND Radare2_INCLUDE_DIRS ${Radare2_MAIN_INCLUDE})
-
-	set(Radare2_LIBRARY_NAMES
-			core
-			config
-			cons
-			io
-			util
-			flag
-			asm
-			debug
-			hash
-			bin
-			lang
-			io
-			anal
-			parse
-			bp
-			egg
-			reg
-			search
-			syscall
-			socket
-			fs
-			magic
-			crypto)
-
-	set(Radare2_LIBRARIES "")
-	set(Radare2_LIBRARIES_VARS "")
-	foreach(libname ${Radare2_LIBRARY_NAMES})
-		find_library(Radare2_LIBRARY_${libname}
-				r_${libname}
-				HINTS
-					"${RADARE_INSTALL_PATH}/lib"
-					"$ENV{HOME}/bin/prefix/radare2/lib"
-					/usr/local/lib
-					/usr/lib)
-
-		list(APPEND Radare2_LIBRARIES ${Radare2_LIBRARY_${libname}})
-		list(APPEND Radare2_LIBRARIES_VARS "Radare2_LIBRARY_${libname}")
-	endforeach()
-
-	set(Radare2_LIBRARY_DIRS "")
-
-	add_library(Radare2::libr UNKNOWN IMPORTED)
-	set_target_properties(Radare2::libr PROPERTIES
-			IMPORTED_LOCATION "${Radare2_LIBRARY_core}"
-			IMPORTED_LINK_INTERFACE_LIBRARIES "${Radare2_LIBRARIES}"
-			INTERFACE_LINK_DIRECTORIES "${Radare2_LIBRARY_DIRS}"
-			INTERFACE_INCLUDE_DIRECTORIES "${Radare2_INCLUDE_DIRS}")
-	set(Radare2_TARGET Radare2::libr)
-else()
-	# support sys/user.sh install
-	set(Radare2_CMAKE_PREFIX_PATH_TEMP ${CMAKE_PREFIX_PATH})
-	list(APPEND CMAKE_PREFIX_PATH
-		"$ENV{HOME}/bin/prefix/radare2"
-		"/usr/local"
-	)
-
-	find_package(PkgConfig REQUIRED)
-	pkg_search_module(Radare2 IMPORTED_TARGET REQUIRED r_core)
-
-	# reset CMAKE_PREFIX_PATH
-	set(CMAKE_PREFIX_PATH ${Radare2_CMAKE_PREFIX_PATH_TEMP})
-	mark_as_advanced(Radare2_CMAKE_PREFIX_PATH_TEMP)
-
-	if(TARGET PkgConfig::Radare2)
-		set_target_properties(PkgConfig::Radare2 PROPERTIES IMPORTED_GLOBAL ON)
-		add_library(Radare2::libr ALIAS PkgConfig::Radare2)
-		set(Radare2_TARGET Radare2::libr)
-	else()
-		set(Radare2_TARGET Radare2_TARGET-NOTFOUND)
+	find_path(Radare2_INCLUDE_DIRS NAMES r_core.h
+		HINTS "${RADARE_INSTALL_PATH}" "$ENV{HOME}/bin/prefix/radare2"
+		PATH_SUFFIXES include/libr)
+	if(Radare2_INCLUDE_DIRS)
+		file(STRINGS "${Radare2_INCLUDE_DIRS}/r_version.h" version_line REGEX "^#define R2_VERSION ")
+		string(REGEX MATCH "[0-9]+\\.[0-9]+\\.[0-9]+" Radare2_VERSION "${version_line}")
 	endif()
 
+	set(Radare2_required Radare2_INCLUDE_DIRS)
+	foreach(component core anal bin config cons flag util)
+		find_library(Radare2_LIBRARY_${component} NAMES r_${component}
+			HINTS "${RADARE_INSTALL_PATH}" "$ENV{HOME}/bin/prefix/radare2"
+			PATH_SUFFIXES lib)
+		list(APPEND Radare2_required Radare2_LIBRARY_${component})
+		list(APPEND Radare2_LIBRARIES "${Radare2_LIBRARY_${component}}")
+	endforeach()
+
+	find_package_handle_standard_args(Radare2 REQUIRED_VARS ${Radare2_required} VERSION_VAR Radare2_VERSION)
+	if(Radare2_FOUND AND NOT TARGET Radare2::libr)
+		add_library(Radare2::libr INTERFACE IMPORTED)
+		set_target_properties(Radare2::libr PROPERTIES
+			INTERFACE_INCLUDE_DIRECTORIES "${Radare2_INCLUDE_DIRS}"
+			INTERFACE_LINK_LIBRARIES "${Radare2_LIBRARIES}")
+	endif()
+else()
+	find_package(PkgConfig REQUIRED)
+	set(saved_prefix_path "${CMAKE_PREFIX_PATH}")
+	if(RADARE_INSTALL_PATH)
+		list(PREPEND CMAKE_PREFIX_PATH "${RADARE_INSTALL_PATH}")
+	endif()
+	list(APPEND CMAKE_PREFIX_PATH "$ENV{HOME}/.local" "$ENV{HOME}/bin/prefix/radare2" /usr/local)
+	pkg_check_modules(Radare2 IMPORTED_TARGET r_core)
+	set(CMAKE_PREFIX_PATH "${saved_prefix_path}")
+
+	find_package_handle_standard_args(Radare2 REQUIRED_VARS Radare2_LIBRARIES Radare2_INCLUDE_DIRS
+		VERSION_VAR Radare2_VERSION)
+	if(Radare2_FOUND AND NOT TARGET Radare2::libr)
+		add_library(Radare2::libr ALIAS PkgConfig::Radare2)
+	endif()
 endif()
-
-include(FindPackageHandleStandardArgs)
-find_package_handle_standard_args(Radare2 REQUIRED_VARS Radare2_TARGET Radare2_LIBRARIES Radare2_INCLUDE_DIRS)
-
-mark_as_advanced(Radare2_LIBRARIES_VARS Radare2_CORE_LIBRARY Radare2_TARGET)

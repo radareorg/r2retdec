@@ -1,8 +1,8 @@
-cmake_minimum_required(VERSION 3.13)
+cmake_minimum_required(VERSION 3.28)
 
 project(retdec-r2plugin
 	LANGUAGES C CXX
-	VERSION 5.7.9
+	VERSION 0.4.0
 )
 
 # Minimal required version
@@ -65,25 +65,11 @@ if (R2PLUGIN_DOC)
 	add_subdirectory(doc)
 endif()
 
-get_filename_component(RADARE_INSTALL_PATH "${RADARE_INSTALL_PATH}" REALPATH BASE_DIR "${CMAKE_BINARY_DIR}")
-
-set(RADARE2_INSTALL_PLUGDIR "share/radare2/plugins" CACHE PATH "Directory to install radare2 plugin into")
-set(IAITO_INSTALL_PLUGDIR "share/RadareOrg/Iaito/plugins/native" CACHE PATH "Directory to install Iaito plugin into")
+set(RADARE2_INSTALL_PLUGDIR "share/radare2/plugins" CACHE STRING "Directory to install radare2 plugin into")
+set(IAITO_INSTALL_PLUGDIR "share/RadareOrg/Iaito/plugins/native" CACHE STRING "Directory to install Iaito plugin into")
 
 if (RETDEC_INSTALL_PREFIX)
-	if (NOT IS_ABSOLUTE "${RADARE2_INSTALL_PLUGDIR}")
-		set(RADARE2_INSTALL_PLUGDIR "${CMAKE_INSTALL_PREFIX}/${RADARE2_INSTALL_PLUGDIR}")
-	endif()
-
-	if (NOT IS_ABSOLUTE "${IAITO_INSTALL_PLUGDIR}")
-		set(IAITO_INSTALL_PLUGDIR "${CMAKE_INSTALL_PREFIX}/${IAITO_INSTALL_PLUGDIR}")
-	endif()
-
-	if (IS_ABSOLUTE "${RETDEC_INSTALL_PREFIX}")
-		set(CMAKE_INSTALL_PREFIX "${RETDEC_INSTALL_PREFIX}")
-	else()
-		get_filename_component(CMAKE_INSTALL_PREFIX "${RETDEC_INSTALL_PREFIX}" REALPATH BASE_DIR "${CMAKE_BINARY_DIR}")
-	endif()
+	get_filename_component(CMAKE_INSTALL_PREFIX "${RETDEC_INSTALL_PREFIX}" ABSOLUTE BASE_DIR "${CMAKE_BINARY_DIR}")
 endif()
 
 option(BUILD_IAITO_PLUGIN "Build r2retdec plugin for Iaito" OFF)
@@ -91,7 +77,10 @@ option(BUILD_BUNDLED_RETDEC "Build retdec with the r2retdec plugin" ON)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
-find_package(Radare2 REQUIRED)
+find_package(Radare2 6.2.6 REQUIRED)
+if(NOT BUILD_BUNDLED_RETDEC)
+	find_package(retdec 5.0 REQUIRED COMPONENTS retdec config)
+endif()
 
 add_subdirectory(deps)
 add_subdirectory(src)

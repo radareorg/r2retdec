@@ -1,22 +1,13 @@
-cmake_minimum_required(VERSION 3.8)
-
 include(FetchContent)
 
 FetchContent_Declare(iaito
 	GIT_REPOSITORY https://github.com/radareorg/iaito
 	GIT_TAG master
+	SOURCE_SUBDIR src
 )
 
-FetchContent_GetProperties(iaito)
-if(NOT Iaito_POPULATED)
-	FetchContent_Populate(iaito)
-	find_path(Iaito_SOURCE_ROOT
-			NAMES core/Iaito.h
-			PATHS "${iaito_SOURCE_DIR}"
-			PATH_SUFFIXES src
-			NO_DEFAULT_PATH
-	)
-endif()
+FetchContent_MakeAvailable(iaito)
+find_path(Iaito_SOURCE_ROOT NAMES core/Iaito.h PATHS "${iaito_SOURCE_DIR}/src" NO_DEFAULT_PATH)
 
 include(FindPackageHandleStandardArgs)
 

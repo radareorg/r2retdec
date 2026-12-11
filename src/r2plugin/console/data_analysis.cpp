@@ -4,7 +4,7 @@
  * @copyright (c) 2020 Avast Software, licensed under the MIT license.
  */
 
-#include <iostream>
+#include <algorithm>
 #include <regex>
 
 #include "r2plugin/r2retdec.h"
@@ -17,7 +17,7 @@ DataAnalysisConsole DataAnalysisConsole::console;
 
 Console::Command DataAnalysisConsole::AnalyzeRange{
 	"Analyze and import functions at specified range. "
-	"Defualt range is range of currently seeked function.",
+	"Defaults to the range of the current function.",
 	analyzeRange,
 	false,
 	"[start-end]"
@@ -46,21 +46,18 @@ bool DataAnalysisConsole::handleCommand(const std::string& command, const R2Data
 common::AddressRange DataAnalysisConsole::parseRange(const std::string& range)
 {
 	std::smatch match;
-	std::regex rangeRegex("(0x)?([0-9a-fA-F][0-9a-fA-F]*)(?:-|  *)(0x)?([0-9a-fA-F][0-9a-fA-F]*)");
+	static const std::regex rangeRegex(R"(\s*(0[xX][0-9a-fA-F]+|[0-9]+)(?:\s*-\s*|\s+)(0[xX][0-9a-fA-F]+|[0-9]+)\s*)");
 
 	if (!std::regex_match(range, match, rangeRegex))
 		throw DecompilationError("Invalid range: "+range);
 
-	char* end = nullptr;
-	size_t base = match[1].str() == "0x" ? 16 : 10;
-	auto beginRange = std::strtol(match[2].str().c_str(), &end, base);
-	if (end == nullptr || *end != '\0')
-		throw DecompilationError("Invalid number: "+match[2].str());
-
-	base = match[3].str() == "0x" ? 16 : 10;
-	auto endRange = std::strtol(match[4].str().c_str(), &end, base);
-	if (end == nullptr || *end != '\0')
-		throw DecompilationError("Invalid number: "+match[4].str());
+	auto parseAddress = [](const std::string& value) {
+		return std::stoull(value, nullptr, value.find_first_of("xX") == 1 ? 16 : 10);
+	};
+	auto beginRange = parseAddress(match[1].str());
+	auto endRange = parseAddress(match[2].str());
+	if (endRange <= beginRange)
+		throw DecompilationError("range end must be greater than its start");
 
 	return common::AddressRange(beginRange, endRange);
 }
@@ -76,14 +73,10 @@ common::AddressRange defaultAnalysisRange(const common::Address& start)
  */
 bool DataAnalysisConsole::analyzeRange(const std::string& command, const R2Database& binInfo)
 {
-	std::string cache = "";
-
 	common::AddressRange toAnalyze;
-	std::string params;
 	auto space = std::find(command.begin(), command.end(), ' ');
 	if (space != command.end()) {
-		params = std::string(std::next(space), command.end());
-		toAnalyze = parseRange(params);
+		toAnalyze = parseRange(std::string(std::next(space), command.end()));
 	}
 	else {
 		try {
@@ -91,14 +84,12 @@ bool DataAnalysisConsole::analyzeRange(const std::string& command, const R2Datab
 			toAnalyze = fnc;
 			if (fnc.getSize() == 0)
 				toAnalyze = defaultAnalysisRange(fnc.getStart());
-
-			cache = cacheName(fnc);
 		} catch (DecompilationError){
 			toAnalyze = defaultAnalysisRange(binInfo.seekedAddress());
 		}
 	}
 
-	auto config = createConfig(binInfo, cache);
+	auto config = createConfig(binInfo, "analysis-range");
 
 	// TODO:
 	// RetDec experiences off by one error.
@@ -109,8 +100,7 @@ bool DataAnalysisConsole::analyzeRange(const std::string& command, const R2Datab
 	config.parameters.selectedRanges.insert(toAnalyze);
 	config.parameters.setIsSelectedDecodeOnly(true);
 
-	auto [code, _] = decompile(config, false);
-	if (code == nullptr)
+	if (!decompile(config, false))
 		return false;
 
 	binInfo.setFunctions(config);
@@ -122,11 +112,9 @@ bool DataAnalysisConsole::analyzeWholeBinary(const std::string&, const R2Databas
 {
 	auto config = createConfig(binInfo, "whole");
 
-	auto [code, _] = decompile(config, false);
-	if (code == nullptr)
+	if (!decompile(config, false))
 		return false;
 
-	// r_core_annotated_code_print(code, nullptr);
 	binInfo.setFunctions(config);
 
 	return true;

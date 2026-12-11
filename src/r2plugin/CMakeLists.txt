@@ -1,8 +1,3 @@
-if (NOT BUILD_BUNDLED_RETDEC)
-	set(RETDEC_VERSION 4.0)
-	find_package(retdec ${RETDEC_VERSION} REQUIRED COMPONENTS retdec config)
-endif()
-
 # RetDec r2plugin sources.
 set(SOURCES
 	r2retdec.cpp
@@ -12,22 +7,40 @@ set(SOURCES
 	console/console.cpp
 	console/data_analysis.cpp
 	console/decompiler.cpp
-	registration.cpp
 )
 
-add_library(core_retdec SHARED ${SOURCES})
+add_library(r2retdec_runtime OBJECT ${SOURCES})
+set_target_properties(r2retdec_runtime PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(r2retdec_runtime PUBLIC "${PROJECT_SOURCE_DIR}/include")
+if(NOT BUILD_BUNDLED_RETDEC)
+	get_filename_component(retdec_support "${retdec_DIR}/../support" ABSOLUTE)
+	target_compile_definitions(r2retdec_runtime PRIVATE "R2RETDEC_SYSTEM_SUPPORT_DIR=\"${retdec_support}\"")
+endif()
 
-set(CORE_LIBS
+add_library(core_retdec MODULE registration.cpp)
+
+target_link_libraries(r2retdec_runtime PUBLIC
 	retdec::retdec
 	retdec::config
 	Radare2::libr
+	${CMAKE_DL_LIBS}
 )
+target_link_libraries(core_retdec PRIVATE r2retdec_runtime)
 
-if (MSVC)
-	list(APPEND CORE_LIBS
-		retdec::bin2llvmir -WHOLEARCHIVE:$<TARGET_FILE_NAME:retdec::bin2llvmir>
-		retdec::llvmir2hll -WHOLEARCHIVE:$<TARGET_FILE_NAME:retdec::llvmir2hll>
-	)
+# RetDec registers the LLVM passes through static initializers in these archives.
+set(retdec_archives "$<TARGET_FILE:retdec::bin2llvmir>" "$<TARGET_FILE:retdec::llvmir2hll>")
+# radare2 can export its own Capstone API from libr_arch. Resolve RetDec's
+# references against the archive it was compiled with and keep them local.
+if(BUILD_BUNDLED_RETDEC AND NOT RETDEC_USE_SYSTEM_CAPSTONE)
+	list(APPEND retdec_archives "${CMAKE_BINARY_DIR}/deps/install/capstone/lib/${CMAKE_STATIC_LIBRARY_PREFIX}capstone${CMAKE_STATIC_LIBRARY_SUFFIX}")
+elseif(TARGET retdec::deps::capstone-libs)
+	list(APPEND retdec_archives "$<TARGET_FILE:retdec::deps::capstone-libs>")
+endif()
+
+if(MSVC)
+	foreach(archive IN LISTS retdec_archives)
+		target_link_options(r2retdec_runtime INTERFACE "/WHOLEARCHIVE:${archive}")
+	endforeach()
 
 	set_property(TARGET core_retdec
 		APPEND_STRING PROPERTY LINK_FLAGS " /FORCE:MULTIPLE"
@@ -44,37 +57,24 @@ if (MSVC)
 			APPEND_STRING PROPERTY LINK_FLAGS " /LARGEADDRESSAWARE"
 		)
 	endif()
-elseif (APPLE)
-	list(APPEND CORE_LIBS
-		-Wl,-force_load retdec::bin2llvmir
-		-Wl,-force_load retdec::llvmir2hll
-	)
-else ()
-	list(APPEND CORE_LIBS
-		-Wl,--whole-archive retdec::bin2llvmir -Wl,--no-whole-archive
-		-Wl,--whole-archive retdec::llvmir2hll -Wl,--no-whole-archive
-	)
+elseif(APPLE)
+	foreach(archive IN LISTS retdec_archives)
+		target_link_options(r2retdec_runtime INTERFACE "LINKER:-force_load,${archive}")
+	endforeach()
+else()
+	list(JOIN retdec_archives "," whole_archives)
+	target_link_options(r2retdec_runtime INTERFACE
+		"LINKER:--whole-archive,${whole_archives},--no-whole-archive"
+		"LINKER:--exclude-libs,ALL")
 endif()
 
-# find_library(STD_CPP_FS stdc++fs)
-# if (STD_CPP_FS)
-# 	message("-- Linking with ${STD_CPP_FS} library")
-# 	list(APPEND CORE_LIBS
-# 		stdc++fs
-# 	)
-# else()
-# 	message("-- Library stdc++fs NOT FOUND -> linking core_retdec without stdc++fs library")
-# endif()
-
-target_link_libraries(core_retdec ${CORE_LIBS})
-
-target_include_directories(core_retdec PUBLIC ${PROJECT_SOURCE_DIR}/include/)
-
 set_target_properties(core_retdec PROPERTIES
-	OUTPUT_NAME core_retdec
 	PREFIX ""
 )
 
-set_property(GLOBAL PROPERTY R2RETDEC_CORE_LIBS ${CORE_LIBS})
+if(APPLE)
+	set_target_properties(core_retdec PROPERTIES SUFFIX ".dylib")
+	target_link_options(core_retdec PRIVATE "LINKER:-exported_symbol,_radare_plugin")
+endif()
 
-install(TARGETS core_retdec DESTINATION "${RADARE2_INSTALL_PLUGDIR}")
+install(TARGETS core_retdec DESTINATION "${RADARE2_INSTALL_PLUGDIR}" COMPONENT r2retdec)
