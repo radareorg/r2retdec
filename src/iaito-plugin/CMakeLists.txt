@@ -13,6 +13,7 @@ set(CMAKE_AUTORCC ON)
 find_package(Qt6 REQUIRED COMPONENTS Widgets)
 
 add_library(r2retdec_iaito MODULE ${SOURCE})
+target_compile_definitions(r2retdec_iaito PRIVATE R2RETDEC_VERSION="${PROJECT_VERSION}")
 target_compile_features(r2retdec_iaito PRIVATE cxx_std_20)
 
 target_link_libraries(r2retdec_iaito PRIVATE

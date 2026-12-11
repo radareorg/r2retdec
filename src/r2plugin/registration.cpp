@@ -61,7 +61,7 @@ static bool r2retdec_cmd(RCorePluginSession *session, const char *input)
 static char pluginName[] = "r2retdec";
 static char pluginDescription[] = "RetDec integration";
 static char pluginAuthor[] = "Avast";
-static char pluginVersion[] = "0.4.0";
+static char pluginVersion[] = R2RETDEC_VERSION;
 static char pluginLicense[] = "MIT";
 
 static RCorePlugin r_core_plugin_retdec = {

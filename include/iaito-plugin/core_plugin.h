@@ -43,7 +43,7 @@ public:
     }
 
     QString getVersion() const override {
-	    return "0.3";
+	    return QStringLiteral(R2RETDEC_VERSION);
     }
 };
 

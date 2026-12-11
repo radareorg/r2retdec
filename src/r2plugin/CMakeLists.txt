@@ -18,6 +18,7 @@ if(NOT BUILD_BUNDLED_RETDEC)
 endif()
 
 add_library(core_retdec MODULE registration.cpp)
+target_compile_definitions(core_retdec PRIVATE R2RETDEC_VERSION="${PROJECT_VERSION}")
 
 target_link_libraries(r2retdec_runtime PUBLIC
 	retdec::retdec

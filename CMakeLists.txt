@@ -9,7 +9,7 @@ endif()
 
 project(retdec-r2plugin
 	LANGUAGES C CXX
-	VERSION 0.4.0
+	VERSION 0.5.0
 )
 
 # Minimal required version
