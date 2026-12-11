@@ -1,0 +1,175 @@
+Use ASN.1 string accessors compatible with OpenSSL 1.1.1 through 4.
+
+diff --git a/deps/authenticode-parser/src/authenticode.c b/deps/authenticode-parser/src/authenticode.c
+--- a/deps/authenticode-parser/src/authenticode.c
++++ b/deps/authenticode-parser/src/authenticode.c
+@@ -77,8 +77,8 @@
+     if (!spcContent)
+         return NULL;
+
+-    int len = content->d.other->value.sequence->length;
+-    const uint8_t* data = content->d.other->value.sequence->data;
++    int len = ASN1_STRING_length(content->d.other->value.sequence);
++    const uint8_t* data = ASN1_STRING_get0_data(content->d.other->value.sequence);
+
+     d2i_SpcIndirectDataContent(&spcContent, &data, len);
+
+@@ -87,8 +87,8 @@
+
+ static char* parse_program_name(ASN1_TYPE* spcAttr)
+ {
+-    const uint8_t* spcData = spcAttr->value.sequence->data;
+-    int spcLen = spcAttr->value.sequence->length;
++    const uint8_t* spcData = ASN1_STRING_get0_data(spcAttr->value.sequence);
++    int spcLen = ASN1_STRING_length(spcAttr->value.sequence);
+     SpcSpOpusInfo* spcInfo = d2i_SpcSpOpusInfo(NULL, &spcData, spcLen);
+     if (!spcInfo)
+         return NULL;
+@@ -147,8 +147,8 @@
+         ASN1_TYPE* nested = X509_ATTRIBUTE_get0_type(attr, i);
+         if (nested == NULL)
+             break;
+-        int len = nested->value.sequence->length;
+-        const uint8_t* data = nested->value.sequence->data;
++        int len = ASN1_STRING_length(nested->value.sequence);
++        const uint8_t* data = ASN1_STRING_get0_data(nested->value.sequence);
+         AuthenticodeArray* auth = authenticode_new(data, len);
+         if (!auth)
+             continue;
+@@ -178,8 +178,8 @@
+         ASN1_TYPE* nested = X509_ATTRIBUTE_get0_type(attr, i);
+         if (nested == NULL)
+             break;
+-        int len = nested->value.sequence->length;
+-        const uint8_t* data = nested->value.sequence->data;
++        int len = ASN1_STRING_length(nested->value.sequence);
++        const uint8_t* data = ASN1_STRING_get0_data(nested->value.sequence);
+
+         Countersignature* sig = pkcs9_countersig_new(data, len, p7->d.sign->cert, si->enc_digest);
+         if (!sig)
+@@ -229,8 +229,8 @@
+         ASN1_TYPE* nested = X509_ATTRIBUTE_get0_type(attr, i);
+         if (nested == NULL)
+             break;
+-        int len = nested->value.sequence->length;
+-        const uint8_t* data = nested->value.sequence->data;
++        int len = ASN1_STRING_length(nested->value.sequence);
++        const uint8_t* data = ASN1_STRING_get0_data(nested->value.sequence);
+
+         Countersignature* sig = ms_countersig_new(data, len, si->enc_digest);
+         if (!sig)
+@@ -245,8 +245,8 @@
+
+ static bool authenticode_verify(PKCS7* p7, PKCS7_SIGNER_INFO* si, X509* signCert)
+ {
+-    const uint8_t* contentData = p7->d.sign->contents->d.other->value.sequence->data;
+-    long contentLen = p7->d.sign->contents->d.other->value.sequence->length;
++    const uint8_t* contentData = ASN1_STRING_get0_data(p7->d.sign->contents->d.other->value.sequence);
++    long contentLen = ASN1_STRING_length(p7->d.sign->contents->d.other->value.sequence);
+
+     uint64_t version = 0;
+     ASN1_INTEGER_get_uint64(&version, p7->d.sign->version);
+@@ -350,8 +350,8 @@
+     int digestnid = OBJ_obj2nid(messageDigest->digestAlgorithm->algorithm);
+     auth->digest_alg = strdup(OBJ_nid2ln(digestnid));
+
+-    int digestLen = messageDigest->digest->length;
+-    const uint8_t* digestData = messageDigest->digest->data;
++    int digestLen = ASN1_STRING_length(messageDigest->digest);
++    const uint8_t* digestData = ASN1_STRING_get0_data(messageDigest->digest);
+     byte_array_init(&auth->digest, digestData, digestLen);
+
+     SpcIndirectDataContent_free(dataContent);
+@@ -407,8 +407,8 @@
+     digestnid = OBJ_obj2nid(si->digest_alg->algorithm);
+     signer->digest_alg = strdup(OBJ_nid2ln(digestnid));
+
+-    digestLen = digest->value.asn1_string->length;
+-    digestData = digest->value.asn1_string->data;
++    digestLen = ASN1_STRING_length(digest->value.asn1_string);
++    digestData = ASN1_STRING_get0_data(digest->value.asn1_string);
+     byte_array_init(&signer->digest, digestData, digestLen);
+
+     /* Authenticode stores optional programName in non-optional SpcSpOpusInfo attribute */
+diff --git a/deps/authenticode-parser/src/certificate.c b/deps/authenticode-parser/src/certificate.c
+--- a/deps/authenticode-parser/src/certificate.c
++++ b/deps/authenticode-parser/src/certificate.c
+@@ -64,7 +64,7 @@
+         const char* key = OBJ_nid2sn(OBJ_obj2nid(X509_NAME_ENTRY_get_object(entryName)));
+
+         ByteArray array = {0};
+-        if (byte_array_init(&array, asn1String->data, asn1String->length) == -1)
++        if (byte_array_init(&array, ASN1_STRING_get0_data(asn1String), ASN1_STRING_length(asn1String)) == -1)
+             break;
+
+         if (strcmp(key, "C") == 0 && !attr->country.data)
+diff --git a/deps/authenticode-parser/src/countersignature.c b/deps/authenticode-parser/src/countersignature.c
+--- a/deps/authenticode-parser/src/countersignature.c
++++ b/deps/authenticode-parser/src/countersignature.c
+@@ -77,7 +77,7 @@
+         goto end;
+     }
+
+-    size_t digestLen = messageDigest->value.octet_string->length;
++    size_t digestLen = ASN1_STRING_length(messageDigest->value.octet_string);
+
+     if (!digestLen) {
+         result->verify_flags = COUNTERSIGNATURE_VFY_DIGEST_MISSING;
+@@ -90,7 +90,7 @@
+         goto end;
+     }
+
+-    const uint8_t* digestData = messageDigest->value.octet_string->data;
++    const uint8_t* digestData = ASN1_STRING_get0_data(messageDigest->value.octet_string);
+     byte_array_init(&result->digest, digestData, digestLen);
+
+     /* By this point we all necessary things for verification
+@@ -117,8 +117,8 @@
+         goto end;
+     }
+
+-    uint8_t* encData = si->enc_digest->data;
+-    size_t encLen = si->enc_digest->length;
++    const uint8_t* encData = ASN1_STRING_get0_data(si->enc_digest);
++    size_t encLen = ASN1_STRING_length(si->enc_digest);
+
+     /* Decrypt the encrypted digest */
+     EVP_PKEY_verify_recover_init(ctx);
+@@ -150,7 +150,7 @@
+         const uint8_t* data_ptr = decData;
+         DigestInfo* digest_info = d2i_DigestInfo(NULL, &data_ptr, decLen);
+         if (digest_info) {
+-            isValid = !memcmp(digest_info->digest->data, calc_digest, mdLen);
++            isValid = !memcmp(ASN1_STRING_get0_data(digest_info->digest), calc_digest, mdLen);
+             DigestInfo_free(digest_info);
+         } else {
+             isValid = false;
+@@ -165,7 +165,7 @@
+
+     /* Now check the countersignature message-digest that should correspond
+      * to Signatures encrypted digest it countersigns */
+-    calculate_digest(md, enc_digest->data, enc_digest->length, calc_digest);
++    calculate_digest(md, ASN1_STRING_get0_data(enc_digest), ASN1_STRING_length(enc_digest), calc_digest);
+
+     /* Check if calculated one matches the stored one */
+     if (digestLen != mdLen || memcmp(calc_digest, digestData, mdLen) != 0) {
+@@ -229,8 +229,8 @@
+
+     ASN1_STRING* rawDigest = TS_MSG_IMPRINT_get_msg(imprint);
+
+-    int digestLen = rawDigest->length;
+-    uint8_t* digestData = rawDigest->data;
++    int digestLen = ASN1_STRING_length(rawDigest);
++    const uint8_t* digestData = ASN1_STRING_get0_data(rawDigest);
+
+     byte_array_init(&result->digest, digestData, digestLen);
+
+@@ -246,7 +246,7 @@
+     }
+
+     uint8_t calc_digest[EVP_MAX_MD_SIZE];
+-    calculate_digest(md, enc_digest->data, enc_digest->length, calc_digest);
++    calculate_digest(md, ASN1_STRING_get0_data(enc_digest), ASN1_STRING_length(enc_digest), calc_digest);
+
+ #if OPENSSL_VERSION_NUMBER >= 0x3000000fL
+     int mdLen = EVP_MD_get_size(md);

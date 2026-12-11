@@ -6,6 +6,7 @@
 
 * Ported the console plugin to radare2 6.2.6 and newer and the optional Iaito plugin to Qt 6.
 * Restored builds of the bundled RetDec 5.0 with current CMake and isolated its Capstone from radare2's copy.
+* Updated bundled Authenticode parsing to use the OpenSSL ASN.1 accessors.
 * Restored console output, analysis import, and the standalone decompilation script.
 * Added controls for RetDec output sections and annotations for analyzed variables and function references.
 * Added basic-block import and export, and improved export of function comments and types.
