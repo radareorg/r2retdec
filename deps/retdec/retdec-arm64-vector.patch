@@ -1,0 +1,13 @@
+Handle whole-register AArch64 operands with two 64-bit lanes.
+
+diff --git a/src/capstone2llvmir/arm64/arm64.cpp b/src/capstone2llvmir/arm64/arm64.cpp
+--- a/src/capstone2llvmir/arm64/arm64.cpp
++++ b/src/capstone2llvmir/arm64/arm64.cpp
+@@ -407,6 +407,7 @@ llvm::Value* Capstone2LlvmIrTranslatorArm64_impl::extractVectorValue(
+ 			val = irb.CreateZExtOrTrunc(val, llvm::IntegerType::getInt128Ty(_module->getContext()));
+ 			return irb.CreateBitCast(val, llvm::Type::getFP128Ty(_module->getContext()));
+ 		case ARM64_VAS_INVALID:
++		case ARM64_VAS_2D:
+ 			return val;
+ 		default:
+ 			throw GenericError("Arm64: extractVectorValue(): Unknown VESS type");

@@ -27,7 +27,12 @@ EXPORT int retdec_graph(int value) {
     return value - 2;
 }
 EXPORT const char *retdec_string(void) { return "RetDec literal annotation"; }
-int main(void) { return retdec_graph(5) + retdec_string()[0]; }
+int main(void) {
+#if defined(__aarch64__) && !defined(_WIN32)
+    __asm__ volatile ("movi v0.2d, #0" ::: "v0");
+#endif
+    return retdec_graph(5) + retdec_string()[0];
+}
 ''', encoding='utf-8')
         if os.name == 'nt':
             compiler = ['cl', '/nologo', '/Od', f'/Fe:{binary}', str(source)]

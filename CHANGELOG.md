@@ -4,6 +4,7 @@
 
 * Fixed bundled RetDec wide-string builds with current libc++, including Termux Clang 21.
 * Added string literal annotations with storage addresses in bundled builds.
+* Fixed whole-binary analysis of AArch64 code using two-lane 64-bit vector operands.
 
 ## v0.5.0
 
