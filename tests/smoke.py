@@ -16,10 +16,16 @@ def main():
         binary = work / ('fixture with spaces.exe' if os.name == 'nt' else 'fixture with spaces')
         source.write_text('''
 #ifdef _WIN32
-__declspec(dllexport)
+#define EXPORT __declspec(dllexport)
+#else
+#define EXPORT
 #endif
-int retdec_probe(int value) { return value * 3 + 7; }
-int main(void) { return retdec_probe(5); }
+EXPORT int retdec_probe(int value) { return value * 3 + 7; }
+EXPORT int retdec_graph(int value) {
+    if (value > 3) { return retdec_probe(value); }
+    return value - 2;
+}
+int main(void) { return retdec_graph(5); }
 ''', encoding='utf-8')
         if os.name == 'nt':
             compiler = ['cl', '/nologo', '/Od', f'/Fe:{binary}', str(source)]
@@ -66,8 +72,12 @@ int main(void) { return retdec_probe(5); }
         end = start + probe['size']
         assert 'retdec_probe' in run(f'pdza {start:#x}-{end:#x};afl')
         assert 'retdec_probe' in run('pdzaa;afl')
+        graph = next(function for function in functions if function['name'].endswith('retdec_graph'))
+        graph_start = graph.get('addr', graph.get('offset'))
+        blocks = json.loads(run('pdzab', f'afbj @ {graph_start:#x}'))
+        assert len(blocks) > 1 and any('jump' in block and 'fail' in block for block in blocks), blocks
         assert json.loads(run(seek, 'pdzj')) == output
-        cached_output = next(work.glob('r2retdec/*/function-*/rd_dec.json'))
+        cached_output = next(work.glob(f'r2retdec/*/function-{start:#x}/rd_dec.json'))
         cached_output.write_text('{', encoding='utf-8')
         assert json.loads(run(seek, 'pdzj')) == output
         print('RetDec plugin smoke test passed')

@@ -10,8 +10,6 @@
 namespace retdec {
 namespace r2plugin {
 
-DecompilerConsole DecompilerConsole::console;
-
 DecompilerConsole::DecompilerConsole(): Console(
 	"pdz",
 	"Native RetDec decompiler plugin.",
@@ -56,6 +54,8 @@ const Console::Command DecompilerConsole::ShowUsedEnvironment = {
 	"Show environment variables.",
 	DecompilerConsole::showEnvironment
 };
+
+DecompilerConsole DecompilerConsole::console;
 
 config::Config DecompilerConsole::createConsoleConfig(const R2Database& binInfo)
 {

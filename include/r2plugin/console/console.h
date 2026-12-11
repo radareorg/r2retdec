@@ -35,7 +35,7 @@ public:
 		std::string parameters = "";
 	};
 
-	using NamedCommand = std::pair<const std::string, const Command&>;
+	using NamedCommand = std::pair<const std::string, Command>;
 
 protected:
 	Console(const std::string& base, const std::string& about, const std::vector<NamedCommand>&);
@@ -47,7 +47,7 @@ public:
 private:
 	const std::string _base;
 	const std::string _about;
-	std::map<const std::string, const Command&> _callbacks;
+	std::map<const std::string, Command> _callbacks;
 };
 
 }

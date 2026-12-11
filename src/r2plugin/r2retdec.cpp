@@ -241,10 +241,37 @@ config::Config createConfig(const R2Database& binInfo, const std::string& cacheS
 	return config;
 }
 
+static std::mutex retdecMutex;
+
+static void resetRetDecLoggers()
+{
+	Log::set(Log::Type::Info, Logger::Ptr(new Logger(std::cout)));
+	Log::set(Log::Type::Error, Logger::Ptr(new Logger(std::cerr)));
+}
+
+void importControlFlow(const R2Database& binInfo)
+{
+	std::lock_guard<std::mutex> lock(retdecMutex);
+	auto config = createConfig(binInfo, "control-flow");
+	common::FunctionSet functions;
+	Log::set(Log::Type::Info, Logger::Ptr(new FileLogger(config.parameters.getLogFile())));
+	try {
+		retdec::disassemble(config.parameters.getInputFile(), &functions);
+	} catch (...) {
+		resetRetDecLoggers();
+		throw;
+	}
+	resetRetDecLoggers();
+	for (const auto& function: functions) {
+		if (!function.basicBlocks.empty()) {
+			binInfo.setFunction(function, false);
+		}
+	}
+}
+
 CodeMetaPtr decompile(config::Config& config, bool useCache, RConfig *settings)
 {
-	static std::mutex mutex;
-	std::lock_guard<std::mutex> lock(mutex);
+	std::lock_guard<std::mutex> lock(retdecMutex);
 
 	try {
 		R2CGenerator generator(config, settings);
@@ -272,8 +299,7 @@ CodeMetaPtr decompile(config::Config& config, bool useCache, RConfig *settings)
 		}
 
 		// RetDec redirects its global loggers to the configured output files.
-		Log::set(Log::Type::Info, Logger::Ptr(new Logger(std::cout)));
-		Log::set(Log::Type::Error, Logger::Ptr(new Logger(std::cerr)));
+		resetRetDecLoggers();
 
 		CodeMetaPtr code(generator.generateOutput(outputPath), r_codemeta_free);
 		if (useCache) {
@@ -282,13 +308,11 @@ CodeMetaPtr decompile(config::Config& config, bool useCache, RConfig *settings)
 		return code;
 	}
 	catch (const std::exception &err) {
-		Log::set(Log::Type::Info, Logger::Ptr(new Logger(std::cout)));
-		Log::set(Log::Type::Error, Logger::Ptr(new Logger(std::cerr)));
+		resetRetDecLoggers();
 		Log::error() << "decompilation error: " << err.what() << std::endl;
 	}
 	catch (...) {
-		Log::set(Log::Type::Info, Logger::Ptr(new Logger(std::cout)));
-		Log::set(Log::Type::Error, Logger::Ptr(new Logger(std::cerr)));
+		resetRetDecLoggers();
 		Log::error() << "an unknown decompilation error occurred" << std::endl;
 	}
 

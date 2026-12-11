@@ -59,7 +59,7 @@ std::string R2Database::fetchFilePath() const
 	return fs::canonical(file).string();
 }
 
-void R2Database::setFunction(const common::Function &fnc) const
+void R2Database::setFunction(const common::Function &fnc, bool importSignature) const
 {
 	auto r2fnc = r_anal_get_function_at(_r2core.anal, fnc.getStart().getValue());
 	if (r2fnc == nullptr) {
@@ -69,14 +69,38 @@ void R2Database::setFunction(const common::Function &fnc) const
 			throw DecompilationError("Unable to create function on address "
 					+ std::to_string(fnc.getStart().getValue()));
 		}
-		if (!fnc.isDynamicallyLinked() && fnc.getSize().getValue() > 1
-				&& !r_anal_function_add_bb(_r2core.anal, r2fnc, fnc.getStart().getValue(),
-					fnc.getSize().getValue(), UT64_MAX, UT64_MAX, nullptr)) {
-			Log::error() << Log::Warning << "unable to add basic block of " << fnc.getName() << std::endl;
-		}
 	}
 
-	copyFunctionData(fnc, *r2fnc);
+	if (RVecAnalBlockPtr_empty(&r2fnc->bbs) && !fnc.isDynamicallyLinked()) {
+		if (fnc.basicBlocks.empty() && fnc.getSize().getValue() > 1) {
+			r_anal_function_add_bb(_r2core.anal, r2fnc, fnc.getStart().getValue(),
+				fnc.getSize().getValue(), UT64_MAX, UT64_MAX, nullptr);
+		}
+		for (const auto& block: fnc.basicBlocks) {
+			if (block.getStart().isUndefined() || block.getEnd().isUndefined() || block.getEnd() <= block.getStart()) {
+				continue;
+			}
+			ut64 jump = UT64_MAX;
+			ut64 fail = UT64_MAX;
+			if (block.succs.size() == 1) {
+				jump = block.succs.begin()->getValue();
+			} else if (block.succs.size() == 2 && block.succs.count(block.getEnd())) {
+				fail = block.getEnd().getValue();
+				for (const auto& successor: block.succs) {
+					if (successor != block.getEnd()) {
+						jump = successor.getValue();
+					}
+				}
+			}
+			if (!r_anal_function_add_bb(_r2core.anal, r2fnc, block.getStart().getValue(),
+					block.getSize().getValue(), jump, fail, nullptr)) {
+				Log::error() << Log::Warning << "unable to add basic block of " << fnc.getName() << std::endl;
+			}
+		}
+	}
+	if (importSignature) {
+		copyFunctionData(fnc, *r2fnc);
+	}
 }
 
 std::string sanitize(const std::string& a)
@@ -263,6 +287,33 @@ Function R2Database::convertFunctionObject(RAnalFunction &r2fnc) const
 	auto name = fu::stripName(r2fnc.name);
 
 	Function function(start, end, name);
+
+	std::map<ut64, BasicBlock> blocks;
+	RAnalBlock **entry;
+	R_VEC_FOREACH(&r2fnc.bbs, entry) {
+		auto block = *entry;
+		if (block->size == 0 || block->addr >= UT64_MAX - block->size) {
+			continue;
+		}
+		auto &exported = blocks.try_emplace(block->addr, block->addr, block->addr + block->size).first->second;
+		r_anal_block_successor_addrs_foreach(block, [](ut64 successor, void *data) {
+			if (successor != UT64_MAX) {
+				static_cast<BasicBlock*>(data)->succs.insert(successor);
+			}
+			return true;
+		}, &exported);
+	}
+	for (const auto& [addr, block]: blocks) {
+		for (const auto& successor: block.succs) {
+			auto target = blocks.find(successor.getValue());
+			if (target != blocks.end()) {
+				target->second.preds.insert(addr);
+			}
+		}
+	}
+	for (auto& [addr, block]: blocks) {
+		function.basicBlocks.insert(std::move(block));
+	}
 
 	function.setIsUserDefined();
 	fetchFunctionReturnType(function, r2fnc);

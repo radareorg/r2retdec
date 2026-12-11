@@ -13,8 +13,6 @@
 namespace retdec {
 namespace r2plugin {
 
-DataAnalysisConsole DataAnalysisConsole::console;
-
 Console::Command DataAnalysisConsole::AnalyzeRange{
 	"Analyze and import functions at specified range. "
 	"Defaults to the range of the current function.",
@@ -28,12 +26,18 @@ Console::Command DataAnalysisConsole::AnalyzeWholeBinary{
 	analyzeWholeBinary
 };
 
+DataAnalysisConsole DataAnalysisConsole::console;
+
 DataAnalysisConsole::DataAnalysisConsole(): Console(
 	"pdza",
 	"Run RetDec analysis.",
 	{
 		{"", AnalyzeRange},
-		{"a", AnalyzeWholeBinary}
+		{"a", AnalyzeWholeBinary},
+		{"b", {"Import basic blocks for functions in the binary.", [](const std::string&, const R2Database& info) {
+			importControlFlow(info);
+			return true;
+		}}}
 	})
 {
 }

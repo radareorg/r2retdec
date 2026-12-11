@@ -12,6 +12,7 @@ RetDec handles 32-bit x86, ARM, MIPS, PIC32, and PowerPC, and 64-bit x86-64 and 
 | `pdz*` | radare2 commands that add decompiled code as comments |
 | `pdza [start-end]` | Analyze a range and import functions. Defaults to the current function or a range starting at the seek address. |
 | `pdzaa` | Analyze the entire binary and import functions |
+| `pdzab` | Import basic blocks from RetDec into functions without an existing graph |
 | `pdze` | Show the directory used for decompilation output |
 | `pdz?` | Show command help |
 

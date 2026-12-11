@@ -31,7 +31,7 @@ public:
 public:
 	std::string fetchFilePath() const;
 
-	void setFunction(const common::Function &fnc) const;
+	void setFunction(const common::Function &fnc, bool importSignature = true) const;
 	void copyFunctionData(const common::Function &fnc, RAnalFunction& r2fnc) const;
 
 	void setFunctions(const config::Config &rdconfig) const;
