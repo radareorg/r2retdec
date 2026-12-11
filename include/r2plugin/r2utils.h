@@ -21,7 +21,7 @@ private:
 	~FormatUtils();
 
 public:
-	static const std::string convertTypeToLlvm(const std::string &ctype);
+	static std::string convertTypeToLlvm(Sdb *types, const std::string &ctype);
 	static const std::string convertLlvmTypeToC(const std::string &ctype);
 
 	static const std::string joinTokens(
@@ -33,12 +33,8 @@ public:
 
 	static std::string stripName(const std::string &name);
 
-protected:
-	static const std::string getTypeDefinition(const std::string &token);
-
 private:
 	static const std::map<const std::string, const std::string> _primitives;
-	static const std::vector<std::string> _typeKeywords;
 };
 
 }

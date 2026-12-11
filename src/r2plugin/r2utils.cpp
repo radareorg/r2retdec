@@ -5,7 +5,9 @@
  */
 
 #include <algorithm>
+#include <memory>
 #include <regex>
+#include <set>
 #include <sstream>
 
 #include "r2plugin/r2data.h"
@@ -50,16 +52,6 @@ const std::map<const std::string, const std::string> FormatUtils::_primitives {
 
 	{"float", "float"},
 	{"double", "double"}
-};
-
-/**
- * Special keywords that are right now neglected during translation.
- */
-const std::vector<std::string> FormatUtils::_typeKeywords = {
-	"const",
-	"struct",
-	"unsigned",
-	"signed"
 };
 
 /**
@@ -112,7 +104,7 @@ std::string FormatUtils::stripName(const std::string &name)
 
 	std::string newName(v);
 
-	if (newName.empty() || std::all_of(newName.begin(), newName.end(), ::isxdigit)) {
+	if (newName.empty() || std::all_of(newName.begin(), newName.end(), [](unsigned char c) { return std::isxdigit(c); })) {
 		return "fcn_"+newName;
 	}
 
@@ -133,110 +125,105 @@ const std::string FormatUtils::convertLlvmTypeToC(const std::string& llvmType)
 	return it->first;
 }
 
-/**
- * @brief Provides convertion of C type into LLVM type.
- *
- * TODO: provide more complex types parsing.
- */
-const std::string FormatUtils::convertTypeToLlvm(const std::string &ctype)
+namespace {
+
+std::string llvmArray(ut64 count, const std::string& element)
 {
-	static const std::vector<char> structInternals = {'{', ',', '}'};
-
-	if (_primitives.count(ctype)) {
-		return _primitives.at(ctype);
-	}
-
-        // struct a {unsigned char*, unsigned char**}
-        //    -> [struct, unsigned, char, *, unsigned, char, **]
-	//
-	// const int
-	// [const, int]
-	std::vector<std::string> typeTokens = splitTokens(ctype);
-
-        std::vector<std::string> converted{};
-
-        while (!typeTokens.empty()) {
-		auto token = typeTokens.front();
-		typeTokens.erase(typeTokens.begin());
-		if (std::find(_typeKeywords.begin(),
-				_typeKeywords.end(),
-				token) != _typeKeywords.end()) {
-			token = typeTokens.front();
-			typeTokens.erase(typeTokens.begin());
-		}
-
-		if (token.length() == 1 && std::find(
-					structInternals.begin(),
-					structInternals.end(),
-					token[0]) != structInternals.end()) {
-			converted.push_back(token);
-			continue;
-		}
-
-		if (_primitives.count(token)) {
-			converted.push_back(_primitives.at(token));
-			continue;
-		}
-
-		std::smatch cm;
-		if (std::regex_match(token, cm, std::regex("([^*]+)([*]+)"))) {
-			if (cm.size() != 3) {
-				throw DecompilationError("illegal state");
-			}
-			converted.push_back(cm[0]);
-			converted.push_back(cm[1]);
-			continue;
-		}
-
-		if (std::regex_match(token, std::regex("[*]+"))) {
-			converted.push_back(token);
-			continue;
-		}
-
-		// TODO: this method might return definition of arrays in future.
-
-		auto typeDefinition = getTypeDefinition(token);
-		if (typeDefinition == "") {
-			// TODO: throw?
-			return "void";
-		}
-
-		if (std::regex_match(typeDefinition, cm, std::regex("[{](.*)[}]"))) {
-			if (cm.size() != 2) {
-				throw DecompilationError("illegal state");
-			}
-			// Push end token
-			typeTokens.insert(typeTokens.begin(), "}");
-
-			// In C structs declarations elements are separated by ';'.
-			std::string strElems(cm[0]);
-			strElems.erase(std::remove(strElems.begin(), strElems.end(), ' '), strElems.end());
-			auto structElemTokens = splitTokens(strElems, ';');
-			// pop empty string
-			structElemTokens.pop_back();
-
-			for (auto it = structElemTokens.rbegin();
-					it != structElemTokens.rend(); it++) {
-				typeTokens.insert(typeTokens.begin(), convertTypeToLlvm(*it));
-				typeTokens.insert(typeTokens.begin(), ",");
-			}
-
-			typeTokens.erase(typeTokens.begin());
-			// Push begin token
-			typeTokens.push_back("{");
-		}
-		return "void";
-	}
-
-        return joinTokens(converted);
+	return "[" + std::to_string(count) + " x " + element + "]";
 }
 
-/**
- * @brief Returns definition of a complex type provided by user.
- *
- * TODO: this method now returns only void.
- */
-const std::string FormatUtils::getTypeDefinition(const std::string &token)
+std::string convertCType(Sdb *types, std::string type, std::set<std::string> structs, size_t depth)
 {
-	return "void";
+	if (depth == 32) {
+		return {};
+	}
+	static const std::regex qualifiers(R"(\b(const|volatile|restrict|_Atomic)\b)");
+	static const std::regex array(R"(([^\[]+)\[\s*([0-9]+)\s*\](.*))");
+	type = std::regex_replace(type, qualifiers, "");
+	auto first = type.find_first_not_of(" \t");
+	if (first == std::string::npos) {
+		return {};
+	}
+	type = type.substr(first, type.find_last_not_of(" \t") - first + 1);
+
+	if (type.back() == '*') {
+		auto pointee = convertCType(types, type.substr(0, type.size() - 1), std::move(structs), depth + 1);
+		return (pointee.empty() || pointee == "void" ? "i8" : pointee) + "*";
+	}
+	std::smatch dimensions;
+	if (std::regex_match(type, dimensions, array)) {
+		auto count = r_num_get(nullptr, dimensions[2].str().c_str());
+		auto element = convertCType(types, dimensions[1].str() + dimensions[3].str(), std::move(structs), depth + 1);
+		return count && count <= UINT32_MAX && !element.empty() && element != "void" ? llvmArray(count, element) : std::string();
+	}
+	if (type == "void" || type == "float" || type == "double") {
+		return type;
+	}
+	if (!types) {
+		return {};
+	}
+
+	std::unique_ptr<char, decltype(&free)> alias(r_type_resolve_typedef(types, type.c_str()), free);
+	if (alias) {
+		return convertCType(types, alias.get(), std::move(structs), depth + 1);
+	}
+	auto size = r_type_get_bitsize(types, type.c_str());
+	const bool explicitStruct = type.compare(0, 7, "struct ") == 0;
+	const bool explicitUnion = type.compare(0, 6, "union ") == 0;
+	const std::string name = explicitStruct ? type.substr(7) : type;
+	const auto kind = r_type_kind(types, name.c_str());
+	if (!size || explicitUnion || kind == R_TYPE_UNION) {
+		return {};
+	}
+	if (explicitStruct || kind == R_TYPE_STRUCT) {
+		auto key = "struct." + name;
+		const char *members = sdb_const_get(types, key.c_str(), nullptr);
+		if (size % 8 || !members || !structs.insert(name).second) {
+			return {};
+		}
+		std::vector<std::string> fields;
+		ut64 end = 0;
+		for (const auto& member: FormatUtils::splitTokens(members, ',')) {
+			ut64 offset = 0;
+			int count = 0;
+			std::unique_ptr<char, decltype(&free)> field(r_type_get_member(types,
+				(key + "." + member).c_str(), &offset, &count), free);
+			if (!field || offset < end || offset > size / 8) {
+				return {};
+			}
+			auto fieldBits = r_type_get_bitsize(types, field.get());
+			auto elements = count > 0 ? static_cast<ut64>(count) : 1;
+			if (!fieldBits || fieldBits % 8 || fieldBits / 8 > (size / 8 - offset) / elements) {
+				return {};
+			}
+			auto fieldType = convertCType(types, field.get(), structs, depth + 1);
+			if (fieldType.empty() || fieldType == "void") {
+				return {};
+			}
+			if (offset != end) {
+				fields.push_back(llvmArray(offset - end, "i8"));
+			}
+			fields.push_back(count > 0 ? llvmArray(elements, fieldType) : fieldType);
+			end = offset + fieldBits / 8 * elements;
+		}
+		if (end < size / 8) {
+			fields.push_back(llvmArray(size / 8 - end, "i8"));
+		}
+		return "<{ " + FormatUtils::joinTokens(fields, ", ") + " }>";
+	}
+	return size <= 128 ? "i" + std::to_string(size) : std::string();
+}
+
+} // namespace
+
+std::string FormatUtils::convertTypeToLlvm(Sdb *types, const std::string &ctype)
+{
+	auto result = convertCType(types, ctype, {}, 0);
+	if (result.empty()) {
+		auto primitive = _primitives.find(ctype);
+		if (primitive != _primitives.end()) {
+			return primitive->second;
+		}
+	}
+	return result;
 }

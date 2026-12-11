@@ -20,6 +20,7 @@ def main():
 #else
 #define EXPORT
 #endif
+EXPORT int retdec_data[3] = {1, 2, 3};
 EXPORT int retdec_probe(int value) { return value * 3 + 7; }
 EXPORT int retdec_graph(int value) {
     if (value > 3) { return retdec_probe(value); }
@@ -76,6 +77,20 @@ int main(void) { return retdec_graph(5); }
         graph_start = graph.get('addr', graph.get('offset'))
         blocks = json.loads(run('pdzab', f'afbj @ {graph_start:#x}'))
         assert len(blocks) > 1 and any('jump' in block and 'fail' in block for block in blocks), blocks
+        data = next(symbol for symbol in json.loads(run('isj')) if symbol['name'].endswith('retdec_data'))
+        run(f"aaa;s {graph['name']};CC RetDec export smoke test",
+            '"td struct SmokeRecord { char tag; int values[2]; };"',
+            f"avg- @ {data['vaddr']:#x}",
+            f"avg struct SmokeRecord typed_data @ {data['vaddr']:#x}", 'pdzj')
+        config_path = next(work.glob(f'r2retdec/*/function-{graph_start:#x}/rd_config.json'))
+        config = json.loads(config_path.read_text(encoding='utf-8'))
+        exported = next(function for function in config['functions'] if function['startAddr'] == f'{graph_start:#x}')
+        global_data = next(global_var for global_var in config['globals']
+                           if global_var['storage'].get('value') == f"{data['vaddr']:#x}")
+        assert exported['comment'] == 'RetDec export smoke test', exported
+        assert any(block.get('succs') for block in exported['basicBlocks']), exported
+        assert any(block.get('preds') for block in exported['basicBlocks']), exported
+        assert '[2 x i32]' in str(global_data['type']), global_data
         assert json.loads(run(seek, 'pdzj')) == output
         cached_output = next(work.glob(f'r2retdec/*/function-{start:#x}/rd_dec.json'))
         cached_output.write_text('{', encoding='utf-8')

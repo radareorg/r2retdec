@@ -206,11 +206,29 @@ void R2Database::fetchFunctionsAndGlobals(Config &rconfig) const
  */
 void R2Database::fetchGlobals(Config &config) const
 {
-	auto symbols = r_bin_get_symbols_vec(_r2core.bin);
-	if (!symbols)
-		return;
-
 	GlobalVarContainer globals;
+	if (auto space = r_flag_space_get(_r2core.flags, "globals")) {
+		struct {
+			GlobalVarContainer& globals;
+			RAnal *anal;
+		} context{globals, _r2core.anal};
+		r_flag_foreach_space(_r2core.flags, space, [](RFlagItem *flag, void *data) {
+			auto& state = *static_cast<decltype(context)*>(data);
+			Object global(flag->name, Storage::inMemory(flag->addr));
+			global.setRealName(flag->name);
+			if (auto type = r_anal_global_get_type(state.anal, flag->addr)) {
+				global.type = Type(fu::convertTypeToLlvm(state.anal->sdb_types, type));
+			}
+			state.globals.insert(global);
+			return true;
+		}, &context);
+	}
+
+	auto symbols = r_bin_get_symbols_vec(_r2core.bin);
+	if (!symbols) {
+		config.globals = std::move(globals);
+		return;
+	}
 
 	FunctionContainer functions;
 	RBinSymbol *sym;
@@ -259,6 +277,9 @@ void R2Database::fetchGlobals(Config &config) const
 
 			Object var(name, Storage::inMemory(sym->vaddr));
 			var.setRealName(name);
+			if (auto ctype = r_anal_global_get_type(_r2core.anal, sym->vaddr)) {
+				var.type = Type(fu::convertTypeToLlvm(_r2core.anal->sdb_types, ctype));
+			}
 
 			globals.insert(var);
 		}
@@ -287,6 +308,14 @@ Function R2Database::convertFunctionObject(RAnalFunction &r2fnc) const
 	auto name = fu::stripName(r2fnc.name);
 
 	Function function(start, end, name);
+	if (auto symbol = r_bin_get_symbol_at(_r2core.bin, start)) {
+		if (symbol->name && symbol->name->oname && symbol->name->name) {
+			function.setDemangledName(symbol->name->name);
+		}
+	}
+	if (auto comment = r_meta_get_string(_r2core.anal, R_META_TYPE_COMMENT, start)) {
+		function.setComment(comment);
+	}
 
 	std::map<ut64, BasicBlock> blocks;
 	RAnalBlock **entry;
@@ -372,7 +401,7 @@ void R2Database::fetchFunctionLocalsAndArgs(Function &function, RAnalFunction &r
 
 			Object var(locvar->name, variableStorage);
 			if (locvar->type)
-				var.type = Type(fu::convertTypeToLlvm(locvar->type));
+				var.type = Type(fu::convertTypeToLlvm(_r2core.anal->sdb_types, locvar->type));
 			var.setRealName(locvar->name);
 
 			// If variable is argument it is a local variable too.
@@ -407,7 +436,7 @@ void R2Database::fetchExtraArgsData(ObjectSequentialContainer &args, RAnalFuncti
 			continue;
 		Object var(arg->name, Storage::undefined());
 		var.setRealName(arg->name);
-		var.type = Type(fu::convertTypeToLlvm(arg->orig_c_type));
+		var.type = Type(fu::convertTypeToLlvm(_r2core.anal->sdb_types, arg->orig_c_type));
 		args.push_back(var);
 	}
 }
@@ -431,7 +460,7 @@ void R2Database::fetchFunctionReturnType(Function &function, RAnalFunction &r2fn
 	std::unique_ptr<char, decltype(&free)> key(r_type_func_name(types, r2fnc.name), free);
 	if (key) {
 		if (auto returnType = r_type_func_ret(types, key.get())) {
-			function.returnType = Type(fu::convertTypeToLlvm(returnType));
+			function.returnType = Type(fu::convertTypeToLlvm(types, returnType));
 		}
 	}
 }
