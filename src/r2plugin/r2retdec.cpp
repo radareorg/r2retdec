@@ -241,13 +241,13 @@ config::Config createConfig(const R2Database& binInfo, const std::string& cacheS
 	return config;
 }
 
-CodeMetaPtr decompile(config::Config& config, bool useCache)
+CodeMetaPtr decompile(config::Config& config, bool useCache, RConfig *settings)
 {
 	static std::mutex mutex;
 	std::lock_guard<std::mutex> lock(mutex);
 
 	try {
-		R2CGenerator generator;
+		R2CGenerator generator(config, settings);
 		const auto& outputPath = config.parameters.getOutputFile();
 		auto hashPath = getHashPath(config.parameters.getOutputConfigFile());
 		auto hash = useCache ? cacheHash(config) : std::string();
@@ -309,7 +309,7 @@ R_API RCodeMeta* decompile(RCore *core, ut64 addr)
 
 	binInfo.fetchFunctionsAndGlobals(config);
 
-	return decompile(config, true).release();
+	return decompile(config, true, core->config).release();
 }
 
 }

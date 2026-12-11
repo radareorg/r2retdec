@@ -17,6 +17,10 @@ RetDec handles 32-bit x86, ARM, MIPS, PIC32, and PowerPC, and 64-bit x86-64 and 
 
 Set `DEC_SAVE_DIR` to an existing directory to keep the generated JSON and logs there. The default is the system temporary directory.
 
+Rename an analyzed argument or local with `afvn new_name old_name` at the function, then run `pdz` again. Use `afv` to list the variable names known to radare2.
+
+Set `retdec.header`, `retdec.prototypes`, `retdec.sections`, or `retdec.metadata` to `false` with `e` to hide parts of the output. For example, `e retdec.metadata=false` hides the trailing decompilation summary.
+
 ## Install with r2pm
 
 ```sh

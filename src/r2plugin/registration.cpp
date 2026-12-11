@@ -16,6 +16,19 @@
 using namespace retdec::r2plugin;
 using namespace retdec::utils::io;
 
+static bool r2retdec_init(RCorePluginSession *session)
+{
+	auto config = session->core->config;
+	const bool locked = config->lock;
+	r_config_lock(config, false);
+	r_config_node_desc(r_config_set_b(config, "retdec.header", true), "Show the RetDec file header");
+	r_config_node_desc(r_config_set_b(config, "retdec.prototypes", true), "Show function prototypes in RetDec output");
+	r_config_node_desc(r_config_set_b(config, "retdec.sections", true), "Show section headings in RetDec output");
+	r_config_node_desc(r_config_set_b(config, "retdec.metadata", true), "Show metadata at the end of RetDec output");
+	r_config_lock(config, locked);
+	return true;
+}
+
 /**
  * R2 console registration method. This method is called
  * after each command typed into r2. If the function wants
@@ -54,7 +67,7 @@ static char pluginLicense[] = "MIT";
 static RCorePlugin r_core_plugin_retdec = {
 	{pluginName, pluginDescription, pluginAuthor, pluginVersion, pluginLicense,
 	 nullptr, nullptr, R_PLUGIN_STATUS_GOOD},
-	nullptr,
+	r2retdec_init,
 	nullptr,
 	r2retdec_cmd,
 	nullptr,

@@ -77,7 +77,7 @@ bool DecompilerConsole::handleCommand(const std::string& command, const R2Databa
 bool DecompilerConsole::decompileCurrent(const std::string&, const R2Database& binInfo)
 {
 	auto config = createConsoleConfig(binInfo);
-	auto code = decompile(config, true);
+	auto code = decompile(config, true, binInfo.core().config);
 	if (!code)
 		return false;
 
@@ -92,7 +92,7 @@ bool DecompilerConsole::decompileWithOffsetsCurrent(const std::string&, const R2
 {
 	auto config = createConsoleConfig(binInfo);
 
-	auto code = decompile(config, true);
+	auto code = decompile(config, true, binInfo.core().config);
 	if (!code)
 		return false;
 
@@ -109,7 +109,7 @@ bool DecompilerConsole::decompileJsonCurrent(const std::string&, const R2Databas
 {
 	auto config = createConsoleConfig(binInfo);
 
-	auto code = decompile(config, true);
+	auto code = decompile(config, true, binInfo.core().config);
 	if (!code)
 		return false;
 
@@ -123,7 +123,7 @@ bool DecompilerConsole::decompileCommentCurrent(const std::string&, const R2Data
 {
 	auto config = createConsoleConfig(binInfo);
 
-	auto code = decompile(config, true);
+	auto code = decompile(config, true, binInfo.core().config);
 	if (!code)
 		return false;
 

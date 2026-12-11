@@ -21,7 +21,7 @@ R_API RCodeMeta* decompile(RCore *core, ut64 addr);
 
 using CodeMetaPtr = std::unique_ptr<RCodeMeta, decltype(&r_codemeta_free)>;
 
-CodeMetaPtr decompile(config::Config& config, bool useCache);
+CodeMetaPtr decompile(config::Config& config, bool useCache, RConfig *settings = nullptr);
 
 config::Config createConfig(const R2Database& binInfo, const std::string& cacheSuffix = "");
 

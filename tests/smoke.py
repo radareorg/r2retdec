@@ -43,6 +43,21 @@ int main(void) { return retdec_probe(5); }
         output = json.loads(run(seek, 'pdzj'))
         assert 'return' in output['code'], output
         assert any(item['type'] == 'offset' for item in output['annotations']), output
+        assert any(item['type'] == 'function_name' and item['name'].endswith('retdec_probe')
+                   for item in output['annotations']), output
+        variables = json.loads(run(seek, 'afvj'))
+        argument = variables['reg'][0]['name']
+        renamed = json.loads(run(seek, f'afvn input_value {argument}', 'pdzj'))
+        assert 'input_value' in renamed['code'], renamed
+        assert any(item['type'] == 'function_parameter' and item['name'] == 'input_value'
+                   for item in renamed['annotations']), renamed
+        compact = json.loads(run(seek, 'e retdec.header=false;e retdec.prototypes=false;'
+                                 'e retdec.sections=false;e retdec.metadata=false', 'pdzj'))
+        assert 'return' in compact['code'] and 'retdec_probe' in compact['code'], compact
+        assert 'https://retdec.com' not in compact['code'], compact
+        assert '---' not in compact['code'] and 'Detected functions' not in compact['code'], compact
+        assert compact['code'].count('retdec_probe') == 1, compact
+        assert all(item['end'] <= len(compact['code']) for item in compact['annotations']), compact
         assert 'return' in run(seek, 'pdz')
         assert '0x' in run(seek, 'pdzo')
         assert 'CCu base64:' in run(seek, 'pdz*')

@@ -6,6 +6,7 @@
 
 #include <fstream>
 #include <optional>
+#include <regex>
 #include <rapidjson/istreamwrapper.h>
 
 #include "r2plugin/r2data.h"
@@ -22,8 +23,8 @@ std::map<const std::string, RSyntaxHighlightType> R2CGenerator::_hig2token = {
 	// {"ws", ... }
 	// {"punc", ... }
 	// {"op", ... }
-	{"i_var", R_SYNTAX_HIGHLIGHT_TYPE_GLOBAL_VARIABLE},
-	// {"i_var", R_SYNTAX_HIGHLIGHT_TYPE_LOCAL_VARIABLE},
+	{"i_gvar", R_SYNTAX_HIGHLIGHT_TYPE_GLOBAL_VARIABLE},
+	{"i_lvar", R_SYNTAX_HIGHLIGHT_TYPE_LOCAL_VARIABLE},
 	// {"i_mem", R_SYNTAX_HIGHLIGHT_TYPE_DATATYPE},
 	{"i_lab", R_SYNTAX_HIGHLIGHT_TYPE_KEYWORD},
 	{"i_fnc", R_SYNTAX_HIGHLIGHT_TYPE_FUNCTION_NAME},
@@ -40,6 +41,37 @@ std::map<const std::string, RSyntaxHighlightType> R2CGenerator::_hig2token = {
 	{"l_ptr", R_SYNTAX_HIGHLIGHT_TYPE_CONSTANT_VARIABLE},
 	{"cmnt" , R_SYNTAX_HIGHLIGHT_TYPE_COMMENT}
 };
+
+static bool sectionEnabled(RConfig *settings, const char *name)
+{
+	return !settings || !r_config_node_get(settings, name) || r_config_get_b(settings, name);
+}
+
+R2CGenerator::R2CGenerator(const retdec::config::Config &config, RConfig *settings)
+	: showHeader(sectionEnabled(settings, "retdec.header"))
+	, showPrototypes(sectionEnabled(settings, "retdec.prototypes"))
+	, showSections(sectionEnabled(settings, "retdec.sections"))
+	, showMetadata(sectionEnabled(settings, "retdec.metadata"))
+{
+	for (const auto& function: config.functions) {
+		if (function.getStart().isDefined()) {
+			functions.emplace(function.getName(), function.getStart().getValue());
+			if (function.getEnd().isDefined() && !function.parameters.empty()) {
+				auto& [end, names] = functionArguments[function.getStart().getValue()];
+				end = function.getEnd().getValue();
+				for (const auto& argument: function.parameters) {
+					names.insert(argument.getName());
+				}
+			}
+		}
+	}
+	for (const auto& global: config.globals) {
+		retdec::common::Address address;
+		if (global.getStorage().isMemory(address) && address.isDefined()) {
+			globals.emplace(global.getName(), address.getValue());
+		}
+	}
+}
 
 /**
  * Translaction map interaction method. Usage of this method is preffered to obtain r2 understandable
@@ -61,9 +93,45 @@ std::optional<RSyntaxHighlightType> R2CGenerator::highlightTypeForToken(const st
  */
 RCodeMeta* R2CGenerator::provideAnnotations(const rapidjson::Document &root) const
 {
-	std::ostringstream planecode;
+	std::string plainCode;
+	std::string line;
 	std::vector<RCodeMetaItem> annotations;
+	std::vector<RCodeMetaItem> lineAnnotations;
 	std::optional<ut64> lastAddr;
+	std::string section;
+	bool atFileHeader = true;
+	const bool filterOutput = !showHeader || !showPrototypes || !showSections || !showMetadata;
+	static const std::regex heading(R"(^// -{5,} ([^\r\n]+) -{5,}\n?$)");
+	auto flushLine = [&]() {
+		bool keep = true;
+		if (filterOutput) {
+			std::smatch match;
+			bool sectionHeading = std::regex_match(line, match, heading);
+			if (sectionHeading) {
+				section = match[1];
+			}
+			if (sectionHeading || (line != "\n" && line.compare(0, 2, "//"))) {
+				atFileHeader = false;
+			}
+			const bool extraBlank = line == "\n" && (plainCode.empty() ||
+				(plainCode.size() >= 2 && plainCode.compare(plainCode.size() - 2, 2, "\n\n") == 0));
+			keep = (showHeader || !atFileHeader)
+				&& (showSections || !sectionHeading)
+				&& (showPrototypes || (section != "Function Prototypes" && section != "Dynamically Linked Functions Without Header"))
+				&& (showMetadata || section != "Meta-Information")
+				&& !extraBlank;
+		}
+		if (keep) {
+			for (auto item: lineAnnotations) {
+				item.start += plainCode.size();
+				item.end += plainCode.size();
+				annotations.push_back(item);
+			}
+			plainCode += line;
+		}
+		line.clear();
+		lineAnnotations.clear();
+	};
 
 	if (!root.IsObject() || !root.HasMember("tokens") || !root["tokens"].IsArray()) {
 		throw DecompilationError("malformed JSON");
@@ -90,9 +158,11 @@ RCodeMeta* R2CGenerator::provideAnnotations(const rapidjson::Document &root) con
 		}
 		else if (token.HasMember("val") && token["val"].IsString()
 				&& token.HasMember("kind") && token["kind"].IsString()) {
-			size_t bpos = planecode.tellp();
-			planecode << token["val"].GetString();
-			size_t epos = planecode.tellp();
+			const auto& value = token["val"];
+			const std::string kind = token["kind"].GetString();
+			size_t bpos = line.size();
+			line.append(value.GetString(), value.GetStringLength());
+			size_t epos = line.size();
 
 			if (lastAddr.has_value()) {
 				RCodeMetaItem item{};
@@ -100,17 +170,48 @@ RCodeMeta* R2CGenerator::provideAnnotations(const rapidjson::Document &root) con
 				item.offset.offset = *lastAddr;
 				item.start = bpos;
 				item.end = epos;
-				annotations.push_back(item);
+				lineAnnotations.push_back(item);
 			}
 
-			auto highlight = highlightTypeForToken(token["kind"].GetString());
+			auto highlight = highlightTypeForToken(kind);
 			if (highlight) {
 				RCodeMetaItem item{};
 				item.type = R_CODEMETA_TYPE_SYNTAX_HIGHLIGHT;
 				item.syntax_highlight.type = *highlight;
 				item.start = bpos;
 				item.end = epos;
-				annotations.push_back(item);
+				lineAnnotations.push_back(item);
+			}
+
+			RCodeMetaItem item{};
+			item.start = bpos;
+			item.end = epos;
+			// r_codemeta_add_item copies names from the JSON document.
+			char *name = const_cast<char*>(value.GetString());
+			if (kind == "i_arg" || kind == "i_lvar") {
+				bool isParameter = kind == "i_arg";
+				if (!isParameter && lastAddr) {
+					auto function = functionArguments.upper_bound(*lastAddr);
+					if (function != functionArguments.begin()) {
+						const auto& [end, names] = (--function)->second;
+						isParameter = *lastAddr < end && names.count(name);
+					}
+				}
+				item.type = isParameter ? R_CODEMETA_TYPE_FUNCTION_PARAMETER : R_CODEMETA_TYPE_LOCAL_VARIABLE;
+				item.variable.name = name;
+				lineAnnotations.push_back(item);
+			} else if (kind == "i_fnc" || kind == "i_gvar") {
+				const auto& symbols = kind == "i_fnc" ? functions : globals;
+				auto symbol = symbols.find(name);
+				if (symbol != symbols.end()) {
+					item.type = kind == "i_fnc" ? R_CODEMETA_TYPE_FUNCTION_NAME : R_CODEMETA_TYPE_GLOBAL_VARIABLE;
+					item.reference.name = name;
+					item.reference.offset = symbol->second;
+					lineAnnotations.push_back(item);
+				}
+			}
+			if (kind == "nl") {
+				flushLine();
 			}
 		}
 		else {
@@ -118,7 +219,8 @@ RCodeMeta* R2CGenerator::provideAnnotations(const rapidjson::Document &root) con
 		}
 	}
 
-	auto code = r_codemeta_new(planecode.str().c_str());
+	flushLine();
+	auto code = r_codemeta_new(plainCode.c_str());
 	if (!code) {
 		throw DecompilationError("unable to allocate memory");
 	}
