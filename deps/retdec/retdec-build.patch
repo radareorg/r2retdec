@@ -1,0 +1,53 @@
+Keep bundled LLVM and YARA compatible with current CMake.
+Propagate RetDec decoder errors so the plugin can report them to radare2.
+
+diff --git a/deps/llvm/CMakeLists.txt b/deps/llvm/CMakeLists.txt
+index c004a8d7..2975dbf6 100644
+--- a/deps/llvm/CMakeLists.txt
++++ b/deps/llvm/CMakeLists.txt
+@@ -37,12 +37,17 @@ else()
+ 	set(_LLVM_URL "${LLVM_URL}")
+ endif()
+
++if(CMAKE_VERSION VERSION_GREATER_EQUAL 4.0)
++	set(LLVM_CMAKE_POLICY_ARG -DCMAKE_POLICY_VERSION_MINIMUM=3.5)
++endif()
++
+ ExternalProject_Add(llvm-project
+ 	SOURCE_DIR ${LLVM_SOURCE_DIR}
+ 	URL ${_LLVM_URL}
+ 	URL_HASH SHA256=${LLVM_ARCHIVE_SHA256}
+ 	DOWNLOAD_NAME llvm.zip
+ 	CMAKE_ARGS
++		${LLVM_CMAKE_POLICY_ARG}
+ 		-DCMAKE_INSTALL_PREFIX=${LLVM_INSTALL_DIR}
+ 		# Force a release build (we don't need to debug LLVM).
+ 		# This has no effect on Windows with MSVC, but is useful on Linux.
+diff --git a/deps/yara/CMakeLists.txt b/deps/yara/CMakeLists.txt
+--- a/deps/yara/CMakeLists.txt
++++ b/deps/yara/CMakeLists.txt
+@@ -107,6 +107,8 @@ ExternalProject_Add(yara
+ 	SOURCE_DIR ${YARA_SOURCE_DIR}
+ 	URL ${_YARA_URL}
+ 	URL_HASH SHA256=${YARA_ARCHIVE_SHA256}
++	# Preserve the timestamps of the pre-generated lexer and parser sources.
++	DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+ 	PREFIX "yara"
+ 	DOWNLOAD_NAME yara.zip
+ 	BUILD_IN_SOURCE 1
+diff --git a/src/bin2llvmir/optimizations/decoder/decoder.cpp b/src/bin2llvmir/optimizations/decoder/decoder.cpp
+--- a/src/bin2llvmir/optimizations/decoder/decoder.cpp
++++ b/src/bin2llvmir/optimizations/decoder/decoder.cpp
+@@ -88,10 +88,9 @@ bool Decoder::runCatcher()
+ 	{
+ 		return run();
+ 	}
+-	catch (const BaseError& e)
++	catch (const BaseError&)
+ 	{
+-		Log::error() << "[capstone2llvmir]: " << e.what() << std::endl;
+-		exit(1);
++		throw std::runtime_error("RetDec could not translate the selected machine code");
+ 	}
+ }
+

@@ -2,19 +2,15 @@
 
 ## dev
 
-* Fixed bundled RetDec wide-string builds with current libc++, including Termux Clang 21.
-* Added string literal annotations with storage addresses in bundled builds.
-* Fixed whole-binary analysis of AArch64 code using two-lane 64-bit vector operands.
-
 ## v0.5.0
 
 * Ported the console plugin to radare2 6.2.6 and newer and the optional Iaito plugin to Qt 6.
-* Restored builds of the bundled RetDec 5.0 with current CMake and isolated its Capstone from radare2's copy.
-* Updated bundled Authenticode parsing to use the OpenSSL ASN.1 accessors.
+* Bundled upstream RetDec commit `94505857` with fixes made after v5.0, including updated LLVM and Visual Studio 2022 compatibility.
+* Restored builds with current CMake and OpenSSL and isolated RetDec's Capstone from radare2's copy.
 * Restored console output, analysis import, and the standalone decompilation script.
-* Added controls for RetDec output sections and annotations for analyzed variables and function references.
+* Added controls for RetDec output sections and annotations for functions, variables, and string literal addresses.
 * Added basic-block import and export, and improved export of function comments and types.
-* Added a Windows x64 build and smoke test, and fixed the macOS r2pm build when Homebrew GNU Make is present.
+* Added a Windows x64 build and smoke test, fixed the macOS `r2pm` build, and restored Termux builds and AArch64 whole-binary analysis.
 
 ## v0.2 (2020-08-18)
 

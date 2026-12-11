@@ -8,10 +8,10 @@ endif()
 
 set(CMAKE_POLICY_DEFAULT_CMP0135 NEW)
 
-# RetDec v5.0 is the latest published release.
+# Pin the upstream master snapshot, which includes fixes made after v5.0.
 FetchContent_Declare(retdec
 	GIT_REPOSITORY https://github.com/avast/retdec.git
-	GIT_TAG 53e55b4b26e9b843787f0e06d867441e32b1604e
+	GIT_TAG 9450585772e6f1c18e5f0b2ad5518a18d6bce71e
 	GIT_CONFIG core.autocrlf=false
 	PATCH_COMMAND "${CMAKE_COMMAND}"
 		"-DGIT_EXECUTABLE=${GIT_EXECUTABLE}"

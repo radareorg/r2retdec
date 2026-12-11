@@ -1,6 +1,6 @@
 # r2retdec
 
-r2retdec integrates the [RetDec](https://github.com/avast/retdec) decompiler into radare2. It bundles RetDec 5.0, the latest upstream release.
+r2retdec integrates the [RetDec](https://github.com/avast/retdec) decompiler into radare2. It bundles upstream RetDec commit [`94505857`](https://github.com/avast/retdec/commit/9450585772e6f1c18e5f0b2ad5518a18d6bce71e), which includes fixes made after v5.0.
 
 RetDec handles 32-bit x86, ARM, MIPS, PIC32, and PowerPC, and 64-bit x86-64 and AArch64. Open a local binary in radare2, analyze it with `aaa`, and seek to a function before running `pdz`.
 

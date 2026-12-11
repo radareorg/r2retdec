@@ -1,7 +1,6 @@
 foreach(patch
-	retdec-5.0.patch
+	retdec-build.patch
 	retdec-openssl4.patch
-	retdec-iterator-traits.patch
 	retdec-wide-strings.patch
 	retdec-android-yara.patch
 	retdec-string-addresses.patch
