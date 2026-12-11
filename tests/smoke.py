@@ -35,11 +35,11 @@ int main(void) { return retdec_graph(5); }
         subprocess.run(compiler, cwd=work, check=True)
         env = dict(os.environ, DEC_SAVE_DIR=tmp)
 
-        def run(*commands):
+        def run(*commands, path=binary):
             args = [os.getenv('R2', 'r2'), '-N', '-q', '-e', 'scr.color=0']
             for command in commands:
                 args.extend(['-c', command])
-            return subprocess.check_output([*args, str(binary)], env=env, text=True)
+            return subprocess.check_output([*args, str(path)], env=env, text=True)
 
         assert 'Native RetDec' in run('pdz?')
         assert 'Analyze and import all functions' in run('pdza?')
@@ -95,6 +95,22 @@ int main(void) { return retdec_graph(5); }
         cached_output = next(work.glob(f'r2retdec/*/function-{start:#x}/rd_dec.json'))
         cached_output.write_text('{', encoding='utf-8')
         assert json.loads(run(seek, 'pdzj')) == output
+
+        if os.name != 'nt':
+            cpp = work / 'demangle.cpp'
+            cpp_binary = work / 'demangle'
+            cpp.write_text('''
+namespace r2retdec_smoke { int combine(int value) { return value + 13; } }
+int main() { return r2retdec_smoke::combine(5); }
+''', encoding='utf-8')
+            subprocess.run(['c++', '-O0', str(cpp), '-o', str(cpp_binary)], check=True)
+            cpp_functions = json.loads(run('aaa;aflj', path=cpp_binary))
+            combine = next(function for function in cpp_functions if 'combine' in function['name'])
+            address = combine.get('addr', combine.get('offset'))
+            cpp_output = json.loads(run(f'aaa;s {address:#x}', 'pdzj', path=cpp_binary))
+            assert 'r2retdec_smoke::combine(int)' in cpp_output['code'], cpp_output['code']
+            assert any(item['type'] == 'function_name' and item['offset'] == address
+                       and 'combine' in item['name'] for item in cpp_output['annotations'])
         print('RetDec plugin smoke test passed')
 
 

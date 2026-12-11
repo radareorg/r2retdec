@@ -8,6 +8,7 @@
 #include <optional>
 #include <regex>
 #include <rapidjson/istreamwrapper.h>
+#include <retdec/llvmir2hll/utils/string.h>
 
 #include "r2plugin/r2data.h"
 #include "r2plugin/r2cgen.h"
@@ -53,14 +54,21 @@ R2CGenerator::R2CGenerator(const retdec::config::Config &config, RConfig *settin
 	, showSections(sectionEnabled(settings, "retdec.sections"))
 	, showMetadata(sectionEnabled(settings, "retdec.metadata"))
 {
+	auto addSymbol = [](auto& symbols, const std::string& name, ut64 address) {
+		auto identifier = retdec::llvmir2hll::makeIdentifierValid(name);
+		auto [symbol, inserted] = symbols.emplace(identifier, address);
+		if (!inserted && symbol->second != address) {
+			symbol->second = UT64_MAX;
+		}
+	};
 	for (const auto& function: config.functions) {
 		if (function.getStart().isDefined()) {
-			functions.emplace(function.getName(), function.getStart().getValue());
+			addSymbol(functions, function.getName(), function.getStart().getValue());
 			if (function.getEnd().isDefined() && !function.parameters.empty()) {
 				auto& [end, names] = functionArguments[function.getStart().getValue()];
 				end = function.getEnd().getValue();
 				for (const auto& argument: function.parameters) {
-					names.insert(argument.getName());
+					names.insert(retdec::llvmir2hll::makeIdentifierValid(argument.getName()));
 				}
 			}
 		}
@@ -68,7 +76,7 @@ R2CGenerator::R2CGenerator(const retdec::config::Config &config, RConfig *settin
 	for (const auto& global: config.globals) {
 		retdec::common::Address address;
 		if (global.getStorage().isMemory(address) && address.isDefined()) {
-			globals.emplace(global.getName(), address.getValue());
+			addSymbol(globals, global.getName(), address.getValue());
 		}
 	}
 }
@@ -203,7 +211,7 @@ RCodeMeta* R2CGenerator::provideAnnotations(const rapidjson::Document &root) con
 			} else if (kind == "i_fnc" || kind == "i_gvar") {
 				const auto& symbols = kind == "i_fnc" ? functions : globals;
 				auto symbol = symbols.find(name);
-				if (symbol != symbols.end()) {
+				if (symbol != symbols.end() && symbol->second != UT64_MAX) {
 					item.type = kind == "i_fnc" ? R_CODEMETA_TYPE_FUNCTION_NAME : R_CODEMETA_TYPE_GLOBAL_VARIABLE;
 					item.reference.name = name;
 					item.reference.offset = symbol->second;
