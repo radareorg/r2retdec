@@ -1,5 +1,12 @@
 cmake_minimum_required(VERSION 3.28)
 
+# r2pm configures and builds with Unix Makefiles. Use the same Make at both
+# levels on macOS, where CMake otherwise prefers Homebrew's gmake over make.
+if(CMAKE_HOST_APPLE AND CMAKE_GENERATOR STREQUAL "Unix Makefiles" AND NOT DEFINED CMAKE_MAKE_PROGRAM)
+	find_program(r2retdec_make NAMES "$ENV{MAKE}" make REQUIRED)
+	set(CMAKE_MAKE_PROGRAM "${r2retdec_make}" CACHE FILEPATH "GNU Make for Unix Makefiles")
+endif()
+
 project(retdec-r2plugin
 	LANGUAGES C CXX
 	VERSION 0.4.0
