@@ -135,7 +135,8 @@ static std::string cacheHash(const config::Config& config)
 	auto modified = std::chrono::duration_cast<std::chrono::nanoseconds>(
 		fs::last_write_time(input).time_since_epoch());
 	std::ostringstream hash;
-	hash << std::hex << std::hash<std::string>{}(buffer.GetString())
+	// Older cached JSON lacks literal storage addresses.
+	hash << "2-" << std::hex << std::hash<std::string>{}(buffer.GetString())
 		<< '-' << fs::file_size(input) << '-' << modified.count();
 	return hash.str();
 }

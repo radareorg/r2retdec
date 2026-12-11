@@ -4,6 +4,7 @@ foreach(patch
 	retdec-iterator-traits.patch
 	retdec-wide-strings.patch
 	retdec-android-yara.patch
+	retdec-string-addresses.patch
 )
 	set(path "${RETDEC_PATCH_DIR}/${patch}")
 	execute_process(COMMAND "${GIT_EXECUTABLE}" apply --reverse --check "${path}"

@@ -26,7 +26,8 @@ EXPORT int retdec_graph(int value) {
     if (value > 3) { return retdec_probe(value); }
     return value - 2;
 }
-int main(void) { return retdec_graph(5); }
+EXPORT const char *retdec_string(void) { return "RetDec literal annotation"; }
+int main(void) { return retdec_graph(5) + retdec_string()[0]; }
 ''', encoding='utf-8')
         if os.name == 'nt':
             compiler = ['cl', '/nologo', '/Od', f'/Fe:{binary}', str(source)]
@@ -91,6 +92,13 @@ int main(void) { return retdec_graph(5); }
         assert any(block.get('succs') for block in exported['basicBlocks']), exported
         assert any(block.get('preds') for block in exported['basicBlocks']), exported
         assert '[2 x i32]' in str(global_data['type']), global_data
+        literal = next(entry for entry in json.loads(run('izj'))
+                       if entry['string'] == 'RetDec literal annotation')
+        string_function = next(function for function in functions if function['name'].endswith('retdec_string'))
+        string_output = json.loads(run(f"aaa;s {string_function['name']}", 'pdzj'))
+        assert any(item['type'] == 'constant_variable' and item['offset'] == literal['vaddr']
+                   and string_output['code'][item['start']:item['end']] == '"RetDec literal annotation"'
+                   for item in string_output['annotations']), string_output
         assert json.loads(run(seek, 'pdzj')) == output
         cached_output = next(work.glob(f'r2retdec/*/function-{start:#x}/rd_dec.json'))
         cached_output.write_text('{', encoding='utf-8')

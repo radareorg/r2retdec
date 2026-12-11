@@ -3,6 +3,7 @@
 ## dev
 
 * Fixed bundled RetDec wide-string builds with current libc++, including Termux Clang 21.
+* Added string literal annotations with storage addresses in bundled builds.
 
 ## v0.5.0
 

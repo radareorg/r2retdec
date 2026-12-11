@@ -217,6 +217,10 @@ RCodeMeta* R2CGenerator::provideAnnotations(const rapidjson::Document &root) con
 					item.reference.offset = symbol->second;
 					lineAnnotations.push_back(item);
 				}
+			} else if (kind == "l_str" && token.HasMember("ref") && token["ref"].IsUint64()) {
+				item.type = R_CODEMETA_TYPE_CONSTANT_VARIABLE;
+				item.reference.offset = token["ref"].GetUint64();
+				lineAnnotations.push_back(item);
 			}
 			if (kind == "nl") {
 				flushLine();

@@ -1,0 +1,249 @@
+Preserve known string storage addresses in JSON without changing instruction offsets.
+
+diff --git a/include/retdec/llvmir2hll/hll/output_manager.h b/include/retdec/llvmir2hll/hll/output_manager.h
+index 56daa9a2..84f567d6 100644
+--- a/include/retdec/llvmir2hll/hll/output_manager.h
++++ b/include/retdec/llvmir2hll/hll/output_manager.h
+@@ -60,7 +60,7 @@ class OutputManager
+ 		virtual void constantBool(const std::string& c) = 0;
+ 		virtual void constantInt(const std::string& c) = 0;
+ 		virtual void constantFloat(const std::string& c) = 0;
+-		virtual void constantString(const std::string& c) = 0;
++		virtual void constantString(const std::string& c, Address address = Address::Undefined) = 0;
+ 		virtual void constantSymbol(const std::string& c) = 0;
+ 		virtual void constantPointer(const std::string& c) = 0;
+ 		// comment_prefix comment
+diff --git a/include/retdec/llvmir2hll/hll/output_managers/json_manager.h b/include/retdec/llvmir2hll/hll/output_managers/json_manager.h
+index 740f89d3..10c704e8 100644
+--- a/include/retdec/llvmir2hll/hll/output_managers/json_manager.h
++++ b/include/retdec/llvmir2hll/hll/output_managers/json_manager.h
+@@ -48,7 +48,7 @@ class JsonOutputManager : public OutputManager
+ 		virtual void constantBool(const std::string& c) override;
+ 		virtual void constantInt(const std::string& c) override;
+ 		virtual void constantFloat(const std::string& c) override;
+-		virtual void constantString(const std::string& c) override;
++		virtual void constantString(const std::string& c, Address address = Address::Undefined) override;
+ 		virtual void constantSymbol(const std::string& c) override;
+ 		virtual void constantPointer(const std::string& c) override;
+ 		virtual void comment(const std::string& comment) override;
+@@ -59,7 +59,7 @@ class JsonOutputManager : public OutputManager
+ 		virtual void addressPop() override;
+
+ 	private:
+-		void jsonToken(const std::string& k, const std::string& v);
++		void jsonToken(const std::string& k, const std::string& v, Address reference = Address::Undefined);
+ 		void generateAddressEntry(Address a);
+
+ 	private:
+diff --git a/include/retdec/llvmir2hll/hll/output_managers/plain_manager.h b/include/retdec/llvmir2hll/hll/output_managers/plain_manager.h
+index 7882c1d1..b316eb6e 100644
+--- a/include/retdec/llvmir2hll/hll/output_managers/plain_manager.h
++++ b/include/retdec/llvmir2hll/hll/output_managers/plain_manager.h
+@@ -37,7 +37,7 @@ class PlainOutputManager : public OutputManager
+ 		virtual void constantBool(const std::string& c) override;
+ 		virtual void constantInt(const std::string& c) override;
+ 		virtual void constantFloat(const std::string& c) override;
+-		virtual void constantString(const std::string& c) override;
++		virtual void constantString(const std::string& c, Address address = Address::Undefined) override;
+ 		virtual void constantSymbol(const std::string& c) override;
+ 		virtual void constantPointer(const std::string& c) override;
+ 		virtual void comment(const std::string& comment) override;
+diff --git a/include/retdec/llvmir2hll/ir/const_string.h b/include/retdec/llvmir2hll/ir/const_string.h
+index 9207ccd6..7a13d6b2 100644
+--- a/include/retdec/llvmir2hll/ir/const_string.h
++++ b/include/retdec/llvmir2hll/ir/const_string.h
+@@ -12,6 +12,7 @@
+
+ #include "retdec/llvmir2hll/ir/constant.h"
+ #include "retdec/llvmir2hll/support/smart_ptr.h"
++#include "retdec/llvmir2hll/support/types.h"
+ #include "retdec/utils/string.h"
+
+ namespace retdec {
+@@ -53,6 +54,8 @@ public:
+ 	std::size_t getCharSize() const;
+ 	bool is8BitString() const;
+ 	bool isWideString() const;
++	Address getStorageAddress() const { return storageAddress; }
++	void setStorageAddress(Address address) { storageAddress = address; }
+
+ 	/// @name Visitor Interface
+ 	/// @{
+@@ -69,6 +72,9 @@ private:
+ 	/// Type.
+ 	ShPtr<StringType> type;
+
++	/// Binary address of the string when its storage is known.
++	Address storageAddress = Address::Undefined;
++
+ private:
+ 	// Since instances are created by calling the static function create(), the
+ 	// constructor can be private.
+diff --git a/include/retdec/llvmir2hll/llvm/llvmir2bir_converter/llvm_value_converter.h b/include/retdec/llvmir2hll/llvm/llvmir2bir_converter/llvm_value_converter.h
+index 584b6b78..4a785975 100644
+--- a/include/retdec/llvmir2hll/llvm/llvmir2bir_converter/llvm_value_converter.h
++++ b/include/retdec/llvmir2hll/llvm/llvmir2bir_converter/llvm_value_converter.h
+@@ -28,6 +28,7 @@ namespace retdec {
+ namespace llvmir2hll {
+
+ class CallExpr;
++class ConstString;
+ class Expression;
+ class LLVMConstantConverter;
+ class LLVMInstructionConverter;
+@@ -64,6 +65,7 @@ public:
+ 	/// @name Constant conversion
+ 	/// @{
+ 	bool storesStringLiteral(const llvm::GlobalVariable &globVar) const;
++	ShPtr<ConstString> convertStringLiteral(llvm::GlobalVariable &globVar) const;
+ 	ShPtr<Expression> convertConstantToExpression(llvm::Constant *constant);
+ 	/// @}
+
+diff --git a/src/llvmir2hll/hll/hll_writers/c_hll_writer.cpp b/src/llvmir2hll/hll/hll_writers/c_hll_writer.cpp
+index 86d7c6af..0eb3b8df 100644
+--- a/src/llvmir2hll/hll/hll_writers/c_hll_writer.cpp
++++ b/src/llvmir2hll/hll/hll_writers/c_hll_writer.cpp
+@@ -816,7 +816,7 @@ void CHLLWriter::visit(ShPtr<ConstString> constant) {
+ 	}
+
+ 	str += "\"" + constant->getValueAsEscapedCString() + "\"";
+-	out->constantString(str);
++	out->constantString(str, constant->getStorageAddress());
+ }
+
+ void CHLLWriter::visit(ShPtr<ConstArray> constant) {
+diff --git a/src/llvmir2hll/hll/output_managers/json_manager.cpp b/src/llvmir2hll/hll/output_managers/json_manager.cpp
+index de76cbcc..5e385906 100644
+--- a/src/llvmir2hll/hll/output_managers/json_manager.cpp
++++ b/src/llvmir2hll/hll/output_managers/json_manager.cpp
+@@ -213,10 +213,10 @@ void JsonOutputManager<Writer>::constantFloat(const std::string& c)
+ }
+
+ template <typename Writer>
+-void JsonOutputManager<Writer>::constantString(const std::string& c)
++void JsonOutputManager<Writer>::constantString(const std::string& c, Address address)
+ {
+ 	HANDLE_COMMENT_MODIFIER(c);
+-	jsonToken(JSON_TOKEN_CONST_STRING, c);
++	jsonToken(JSON_TOKEN_CONST_STRING, c, address);
+ }
+
+ template <typename Writer>
+@@ -325,7 +325,8 @@ void JsonOutputManager<Writer>::generateAddressEntry(Address a)
+ template <typename Writer>
+ void JsonOutputManager<Writer>::jsonToken(
+ 		const std::string& k,
+-		const std::string& v)
++		const std::string& v,
++		Address reference)
+ {
+ 	if (_addrToGenerate.second)
+ 	{
+@@ -341,6 +342,12 @@ void JsonOutputManager<Writer>::jsonToken(
+ 	writer.String(JSON_KEY_VALUE);
+ 	writer.String(v);
+
++	if (reference.isDefined())
++	{
++		writer.String("ref");
++		writer.Uint64(reference.getValue());
++	}
++
+ 	writer.EndObject();
+ }
+
+diff --git a/src/llvmir2hll/hll/output_managers/plain_manager.cpp b/src/llvmir2hll/hll/output_managers/plain_manager.cpp
+index cfb7d25a..c3fd7281 100644
+--- a/src/llvmir2hll/hll/output_managers/plain_manager.cpp
++++ b/src/llvmir2hll/hll/output_managers/plain_manager.cpp
+@@ -102,7 +102,7 @@ void PlainOutputManager::constantFloat(const std::string& c)
+ 	_out << c;
+ }
+
+-void PlainOutputManager::constantString(const std::string& c)
++void PlainOutputManager::constantString(const std::string& c, Address)
+ {
+ 	_out << c;
+ }
+diff --git a/src/llvmir2hll/ir/const_string.cpp b/src/llvmir2hll/ir/const_string.cpp
+index 88dfdf52..589cd6dd 100644
+--- a/src/llvmir2hll/ir/const_string.cpp
++++ b/src/llvmir2hll/ir/const_string.cpp
+@@ -29,6 +29,7 @@ ConstString::ConstString(const UnderlyingStringType &value, std::size_t charSize
+ ShPtr<Value> ConstString::clone() {
+ 	auto constString = ConstString::create(value, charSize);
+ 	constString->setMetadata(getMetadata());
++	constString->setStorageAddress(storageAddress);
+ 	return constString;
+ }
+
+@@ -36,7 +37,8 @@ bool ConstString::isEqualTo(ShPtr<Value> otherValue) const {
+ 	// Types, values, and character sizes have to be equal.
+ 	if (auto otherConstString = cast<ConstString>(otherValue)) {
+ 		return value == otherConstString->value &&
+-			charSize == otherConstString->charSize;
++			charSize == otherConstString->charSize &&
++			storageAddress == otherConstString->storageAddress;
+ 	}
+ 	return false;
+ }
+diff --git a/src/llvmir2hll/llvm/llvmir2bir_converter/llvm_constant_converter.cpp b/src/llvmir2hll/llvm/llvmir2bir_converter/llvm_constant_converter.cpp
+index ec17b71c..b8a67bce 100644
+--- a/src/llvmir2hll/llvm/llvmir2bir_converter/llvm_constant_converter.cpp
++++ b/src/llvmir2hll/llvm/llvmir2bir_converter/llvm_constant_converter.cpp
+@@ -234,7 +234,7 @@ ShPtr<Expression> LLVMConstantConverter::convertToExpression(
+ 	PRECONDITION_NON_NULL(globVar);
+
+ 	if (getConverter()->storesStringLiteral(*globVar)) {
+-		return getInitializerAsConstString(globVar);
++		return getConverter()->convertStringLiteral(*globVar);
+ 	}
+
+ 	return getConverter()->convertValueToExpression(globVar);
+diff --git a/src/llvmir2hll/llvm/llvmir2bir_converter/llvm_instruction_converter.cpp b/src/llvmir2hll/llvm/llvmir2bir_converter/llvm_instruction_converter.cpp
+index 17c6cdc6..ddadb190 100644
+--- a/src/llvmir2hll/llvm/llvmir2bir_converter/llvm_instruction_converter.cpp
++++ b/src/llvmir2hll/llvm/llvmir2bir_converter/llvm_instruction_converter.cpp
+@@ -10,6 +10,7 @@
+ #include <llvm/IR/InstrTypes.h>
+ #include <llvm/IR/Instruction.h>
+ #include <llvm/IR/Instructions.h>
++#include <llvm/IR/Operator.h>
+ #include <llvm/IR/User.h>
+ #include <llvm/IR/Value.h>
+
+@@ -644,6 +645,9 @@ ShPtr<Expression> LLVMInstructionConverter::convertGetElementPtrToExpression(
+
+ 	if (auto globVar = llvm::dyn_cast<llvm::GlobalVariable>(pointedValue)) {
+ 		if (getConverter()->storesStringLiteral(*globVar)) {
++			if (llvm::cast<llvm::GEPOperator>(&inst)->hasAllZeroIndices()) {
++				return getConverter()->convertStringLiteral(*globVar);
++			}
+ 			return getInitializerAsConstString(globVar);
+ 		}
+ 	}
+diff --git a/src/llvmir2hll/llvm/llvmir2bir_converter/llvm_value_converter.cpp b/src/llvmir2hll/llvm/llvmir2bir_converter/llvm_value_converter.cpp
+index acbb8936..4f38048f 100644
+--- a/src/llvmir2hll/llvm/llvmir2bir_converter/llvm_value_converter.cpp
++++ b/src/llvmir2hll/llvm/llvmir2bir_converter/llvm_value_converter.cpp
+@@ -14,6 +14,7 @@
+ #include <llvm/IR/Type.h>
+ #include <llvm/IR/Value.h>
+
++#include "retdec/llvmir2hll/config/config.h"
+ #include "retdec/llvmir2hll/ir/address_op_expr.h"
+ #include "retdec/llvmir2hll/ir/call_expr.h"
+ #include "retdec/llvmir2hll/ir/const_string.h"
+@@ -166,6 +167,12 @@ ShPtr<Type> LLVMValueConverter::convertType(const llvm::Type *type) {
+ 	return typeConverter->convert(type);
+ }
+
++ShPtr<ConstString> LLVMValueConverter::convertStringLiteral(llvm::GlobalVariable &globVar) const {
++	auto literal = getInitializerAsConstString(&globVar);
++	literal->setStorageAddress(resModule->getConfig()->getAddressForGlobalVar(globVar.getName()));
++	return literal;
++}
++
+ /**
+ * @brief Determines whether the given LLVM global variable @a globVar stores
+ *        string literal.
