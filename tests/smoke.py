@@ -13,16 +13,23 @@ def main():
     with tempfile.TemporaryDirectory(prefix='r2retdec-smoke-') as tmp:
         work = Path(tmp)
         source = work / 'fixture.c'
-        binary = work / 'fixture with spaces'
+        binary = work / ('fixture with spaces.exe' if os.name == 'nt' else 'fixture with spaces')
         source.write_text('''
+#ifdef _WIN32
+__declspec(dllexport)
+#endif
 int retdec_probe(int value) { return value * 3 + 7; }
 int main(void) { return retdec_probe(5); }
 ''', encoding='utf-8')
-        subprocess.run(['cc', '-O0', str(source), '-o', str(binary)], check=True)
+        if os.name == 'nt':
+            compiler = ['cl', '/nologo', '/Od', f'/Fe:{binary}', str(source)]
+        else:
+            compiler = ['cc', '-O0', str(source), '-o', str(binary)]
+        subprocess.run(compiler, cwd=work, check=True)
         env = dict(os.environ, DEC_SAVE_DIR=tmp)
 
         def run(*commands):
-            args = ['r2', '-N', '-q', '-e', 'scr.color=0']
+            args = [os.getenv('R2', 'r2'), '-N', '-q', '-e', 'scr.color=0']
             for command in commands:
                 args.extend(['-c', command])
             return subprocess.check_output([*args, str(binary)], env=env, text=True)

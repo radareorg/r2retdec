@@ -38,3 +38,37 @@ jobs:
         env:
           R2_LIBR_PLUGINS: ${{ runner.temp }}/r2retdec/share/radare2/plugins
         run: python3 tests/smoke.py
+
+  windows-smoke:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: TheMrMilchmann/setup-msvc-dev@368ef7d1ee4d1171b31d4a7f67f4d954f903f5a9
+        with:
+          arch: x64
+      - name: Install radare2 SDK
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (Get-Content .github/workflows/radare2.version -Raw).Trim()
+          $archive = "radare2-$version-w64"
+          Invoke-WebRequest "https://github.com/radareorg/radare2/releases/download/$version/$archive.zip" -OutFile "$env:RUNNER_TEMP/r2.zip"
+          Expand-Archive "$env:RUNNER_TEMP/r2.zip" $env:RUNNER_TEMP
+          $prefix = "$env:RUNNER_TEMP/$archive"
+          "$prefix/bin" >> $env:GITHUB_PATH
+          "RADARE_INSTALL_PATH=$prefix" >> $env:GITHUB_ENV
+      - name: Build and stage the plugin
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          vcpkg install openssl:x64-windows
+          $openssl = "$env:VCPKG_INSTALLATION_ROOT/installed/x64-windows"
+          "${openssl}/bin" >> $env:GITHUB_PATH
+          cmake -S . -B build -G 'Visual Studio 17 2022' -A x64 "-DRADARE_INSTALL_PATH=$env:RADARE_INSTALL_PATH" "-DOPENSSL_ROOT_DIR=$openssl"
+          cmake --build build --config Release --parallel 4
+          cmake --install build --config Release --prefix "$env:RUNNER_TEMP/r2retdec"
+      - name: Test decompilation in radare2
+        env:
+          R2: radare2.exe
+          R2_LIBR_PLUGINS: ${{ runner.temp }}/r2retdec/share/radare2/plugins
+        run: python tests/smoke.py
