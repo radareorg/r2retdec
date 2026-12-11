@@ -45,6 +45,12 @@ On macOS with Homebrew:
 brew install cmake pkgconf autoconf automake libtool openssl@3
 ```
 
+On Termux, install the build tools and the POSIX semaphore library used by bundled YARA.
+
+```sh
+pkg install radare2 clang cmake git python pkg-config make autoconf automake libtool openssl libandroid-posix-semaphore
+```
+
 On Windows, use an MSVC developer shell and the radare2 Windows SDK that matches the plugin's target architecture. For an x64 build, extract the `radare2-<version>-w64.zip` release, add its `bin` to `PATH`, and point CMake at that SDK.
 
 ```powershell

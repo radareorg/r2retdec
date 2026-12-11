@@ -1,0 +1,19 @@
+Link the bundled YARA command-line tool to Termux's POSIX semaphore library.
+
+diff --git a/deps/yara/CMakeLists.txt b/deps/yara/CMakeLists.txt
+--- a/deps/yara/CMakeLists.txt
++++ b/deps/yara/CMakeLists.txt
+@@ -74,6 +74,13 @@ set(YARA_CONFIGURE_ARGS
+ 	CFLAGS=${CMAKE_C_FLAGS}
+ 	LDFLAGS=${CMAKE_SHARED_LINKER_FLAGS}
+ )
++if(CMAKE_SYSTEM_NAME STREQUAL "Android")
++	find_library(YARA_ANDROID_SEMAPHORE NAMES android-posix-semaphore HINTS "$ENV{PREFIX}/lib")
++	if(YARA_ANDROID_SEMAPHORE)
++		list(APPEND YARA_CONFIGURE_ARGS "LIBS=${YARA_ANDROID_SEMAPHORE}")
++	endif()
++endif()
++
+ check_if_variable_changed(YARA_CONFIGURE_ARGS CHANGED)
+ if(CHANGED)
+ 	message(STATUS "YARA: configuration arguments changed -> rebuilding YARA.")
